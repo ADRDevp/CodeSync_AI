@@ -1,8 +1,12 @@
 import {
+  DEFAULT_INTERVIEW_TYPE,
   DEFAULT_LANGUAGE,
+  INTERVIEW_TYPES,
+  INTERVIEW_TYPE_LABELS,
   LANGUAGE_LABELS,
   SUPPORTED_LANGUAGES,
   roomSlugParamSchema,
+  type InterviewType,
   type RoomDTO,
   type SupportedLanguage,
 } from '@codesync/shared';
@@ -16,6 +20,8 @@ export function DashboardPage() {
   const { user, logout } = useAuth();
 
   const [selectedLanguage, setSelectedLanguage] = useState<SupportedLanguage>(DEFAULT_LANGUAGE);
+  const [selectedInterviewType, setSelectedInterviewType] =
+    useState<InterviewType>(DEFAULT_INTERVIEW_TYPE);
   const [joinSlug, setJoinSlug] = useState('');
   const [rooms, setRooms] = useState<RoomDTO[]>([]);
   const [isLoadingRooms, setIsLoadingRooms] = useState(true);
@@ -55,7 +61,10 @@ export function DashboardPage() {
     setIsCreating(true);
 
     try {
-      const response = await createRoomApi({ language: selectedLanguage });
+      const response = await createRoomApi({
+        language: selectedLanguage,
+        interviewType: selectedInterviewType,
+      });
       void navigate(`/room/${response.room.slug}`);
     } catch (error: unknown) {
       setErrorMessage(error instanceof ApiClientError ? error.message : 'No se pudo crear la sala');
@@ -137,6 +146,29 @@ export function DashboardPage() {
                 </select>
               </div>
 
+              <div>
+                <label
+                  htmlFor="interview-type"
+                  className="block text-xs font-medium uppercase tracking-wider text-slate-300"
+                >
+                  Tipo de entrevista
+                </label>
+                <select
+                  id="interview-type"
+                  value={selectedInterviewType}
+                  onChange={(event) =>
+                    setSelectedInterviewType(event.target.value as InterviewType)
+                  }
+                  className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none"
+                >
+                  {INTERVIEW_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {INTERVIEW_TYPE_LABELS[type]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <button
                 type="submit"
                 disabled={isCreating}
@@ -205,6 +237,9 @@ export function DashboardPage() {
                     <span className="font-mono text-sm font-semibold text-white">{room.slug}</span>
                     <span className="rounded bg-slate-800 px-2 py-0.5 text-xs font-mono text-slate-300">
                       {room.language}
+                    </span>
+                    <span className="rounded bg-sky-500/10 border border-sky-500/20 px-2 py-0.5 text-xs text-sky-300">
+                      {INTERVIEW_TYPE_LABELS[room.interviewType]}
                     </span>
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${

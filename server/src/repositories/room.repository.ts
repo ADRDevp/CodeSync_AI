@@ -1,10 +1,11 @@
-import type { RoomDetailDTO, RoomDTO, SupportedLanguage } from '@codesync/shared';
+import type { InterviewType, RoomDetailDTO, RoomDTO, SupportedLanguage } from '@codesync/shared';
 import { prisma } from '../lib/prisma.js';
 import { toRoomDetailDTO, toRoomDTO } from './mappers.js';
 
 export interface CreateRoomInput {
   slug: string;
   language: SupportedLanguage;
+  interviewType: InterviewType;
   createdById: string;
 }
 
@@ -13,6 +14,7 @@ export async function createRoom(input: CreateRoomInput): Promise<RoomDTO> {
     data: {
       slug: input.slug,
       language: input.language,
+      interviewType: input.interviewType,
       createdById: input.createdById,
     },
   });

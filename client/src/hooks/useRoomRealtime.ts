@@ -1,6 +1,8 @@
 import type {
   ChatMessage,
   PresenceUser,
+  ProctorAlertPayload,
+  ProctorAlertReason,
   RoomStatus,
   SocketErrorPayload,
   SupportedLanguage,
@@ -29,12 +31,15 @@ interface UseRoomRealtimeParams {
 
 interface UseRoomRealtimeResult {
   session: RealtimeSession | null;
+  socket: RoomSocket | null;
   participants: PresenceUser[];
   messages: ChatMessage[];
+  proctorAlerts: ProctorAlertPayload[];
   connectionStatus: ConnectionStatus;
   synced: boolean;
   sendChatMessage: (content: string) => void;
   emitLanguageChange: (language: SupportedLanguage) => void;
+  emitProctorAlert: (reason: ProctorAlertReason) => void;
 }
 
 const REMOTE_ORIGIN = 'remote-socket';
@@ -64,8 +69,10 @@ export function useRoomRealtime({
   onSocketError,
 }: UseRoomRealtimeParams): UseRoomRealtimeResult {
   const [session, setSession] = useState<RealtimeSession | null>(null);
+  const [socketState, setSocketState] = useState<RoomSocket | null>(null);
   const [participants, setParticipants] = useState<PresenceUser[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [proctorAlerts, setProctorAlerts] = useState<ProctorAlertPayload[]>([]);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected');
   const [synced, setSynced] = useState(false);
 
@@ -91,7 +98,9 @@ export function useRoomRealtime({
   useEffect(() => {
     if (!slug || !token || !user) {
       setSession(null);
+      setSocketState(null);
       setParticipants([]);
+      setProctorAlerts([]);
       setConnectionStatus('disconnected');
       setSynced(false);
       return;
@@ -104,8 +113,10 @@ export function useRoomRealtime({
     socketRef.current = socket;
     joinedRef.current = false;
     setSession({ ydoc, awareness });
+    setSocketState(socket);
     setParticipants([]);
     setMessages([]);
+    setProctorAlerts([]);
     setSynced(false);
     setConnectionStatus('connecting');
 
@@ -223,6 +234,12 @@ export function useRoomRealtime({
       }
     });
 
+    socket.on('proctor-alert', (alert) => {
+      if (alert.roomSlug === slug) {
+        setProctorAlerts((prev) => [...prev, alert]);
+      }
+    });
+
     socket.on('room-finished', (payload) => {
       if (payload.slug === slug) {
         onRoomFinishedRef.current(payload.status);
@@ -250,6 +267,7 @@ export function useRoomRealtime({
       awareness.destroy();
       ydoc.destroy();
       setSession(null);
+      setSocketState(null);
     };
   }, [slug, token, user]);
 
@@ -274,13 +292,32 @@ export function useRoomRealtime({
     [slug],
   );
 
+  const emitProctorAlert = useCallback(
+    (reason: ProctorAlertReason) => {
+      if (!slug || !user || !socketRef.current || !joinedRef.current) {
+        return;
+      }
+      socketRef.current.emit('proctor-alert', {
+        roomSlug: slug,
+        userId: user.id,
+        userEmail: user.email,
+        reason,
+        createdAt: new Date().toISOString(),
+      });
+    },
+    [slug, user],
+  );
+
   return {
     session,
+    socket: socketState,
     participants,
     messages,
+    proctorAlerts,
     connectionStatus,
     synced,
     sendChatMessage,
     emitLanguageChange,
+    emitProctorAlert,
   };
 }

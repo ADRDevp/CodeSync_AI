@@ -1,5 +1,5 @@
-import type { ChatMessage, PresenceUser } from '@codesync/shared';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import type { ChatMessage, PresenceUser, ProctorAlertPayload } from '@codesync/shared';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { ConnectionStatus } from '../hooks/useRoomRealtime';
 
 interface ChatPanelProps {
@@ -7,8 +7,10 @@ interface ChatPanelProps {
   currentUserId: string | undefined;
   participants: PresenceUser[];
   messages: ChatMessage[];
+  proctorAlerts?: ProctorAlertPayload[];
   connectionStatus: ConnectionStatus;
   onSendMessage: (content: string) => void;
+  topSlot?: ReactNode;
   footer?: ReactNode;
 }
 
@@ -18,21 +20,52 @@ const STATUS_BADGE_MAP: Record<ConnectionStatus, { label: string; dotClass: stri
   disconnected: { label: 'Desconectado', dotClass: 'bg-rose-400' },
 };
 
+const ALERT_LABELS: Record<ProctorAlertPayload['reason'], string> = {
+  EXTERNAL_PASTE_ATTEMPT: 'Intento de pegado externo / drop bloqueado',
+  SCREEN_SHARE_STOPPED: 'Detuvo la compartición de pantalla',
+};
+
+type TimelineEntry =
+  | { kind: 'message'; key: string; timestamp: number; item: ChatMessage }
+  | { kind: 'alert'; key: string; timestamp: number; item: ProctorAlertPayload };
+
 export function ChatPanel({
   creatorEmail,
   currentUserId,
   participants,
   messages,
+  proctorAlerts = [],
   connectionStatus,
   onSendMessage,
+  topSlot,
   footer,
 }: ChatPanelProps) {
   const [draft, setDraft] = useState('');
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
+  const timeline = useMemo<TimelineEntry[]>(() => {
+    const entries: TimelineEntry[] = [
+      ...messages.map((item) => ({
+        kind: 'message' as const,
+        key: `msg-${item.id}`,
+        timestamp: Date.parse(item.createdAt) || 0,
+        item,
+      })),
+      ...proctorAlerts.map((item, idx) => ({
+        kind: 'alert' as const,
+        key: `alert-${item.userId}-${item.createdAt}-${idx}`,
+        timestamp: Date.parse(item.createdAt) || 0,
+        item,
+      })),
+    ];
+
+    entries.sort((a, b) => a.timestamp - b.timestamp);
+    return entries;
+  }, [messages, proctorAlerts]);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [timeline.length]);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -47,8 +80,10 @@ export function ChatPanel({
   const statusMeta = STATUS_BADGE_MAP[connectionStatus];
 
   return (
-    <aside className="flex h-[40vh] w-full flex-col bg-slate-900/70 lg:h-full lg:w-[30%]">
-      <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+    <aside className="flex h-[45vh] w-full flex-col bg-slate-900/70 lg:h-full lg:w-[30%]">
+      {topSlot}
+
+      <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5">
         <div>
           <h2 className="text-sm font-semibold text-white">Chat & Participantes</h2>
           <p className="text-xs text-slate-400">Sala de {creatorEmail}</p>
@@ -59,24 +94,24 @@ export function ChatPanel({
         </span>
       </div>
 
-      <div className="border-b border-slate-800 px-4 py-2.5">
+      <div className="border-b border-slate-800 px-4 py-2">
         <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
           Conectados ({participants.length})
         </p>
         {participants.length === 0 ? (
-          <p className="mt-1.5 text-xs text-slate-500">Esperando participantes...</p>
+          <p className="mt-1 text-xs text-slate-500">Esperando participantes...</p>
         ) : (
-          <div className="mt-2 flex flex-wrap gap-1.5">
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
             {participants.map((participant) => (
               <span
                 key={participant.id}
-                className="inline-flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-950 px-2 py-1 text-xs text-slate-200"
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-950 px-2 py-0.5 text-xs text-slate-200"
               >
                 <span
                   className="h-2 w-2 rounded-full"
                   style={{ backgroundColor: participant.color }}
                 />
-                <span className="max-w-[140px] truncate">{participant.email}</span>
+                <span className="max-w-[130px] truncate">{participant.email}</span>
                 <span className="text-[10px] font-mono text-slate-400">
                   {participant.role === 'INTERVIEWER' ? 'INT' : 'CAN'}
                 </span>
@@ -86,17 +121,42 @@ export function ChatPanel({
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-3">
-        {messages.length === 0 ? (
-          <p className="text-center text-xs text-slate-500 py-8">
+      <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
+        {timeline.length === 0 ? (
+          <p className="text-center text-xs text-slate-500 py-6">
             Sin mensajes aún. Escribe para coordinar la entrevista.
           </p>
         ) : (
-          messages.map((message) => {
+          timeline.map((entry) => {
+            if (entry.kind === 'alert') {
+              const alert = entry.item;
+              return (
+                <div
+                  key={entry.key}
+                  className="rounded-xl border border-amber-500/40 bg-amber-950/35 px-3 py-2 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-amber-300">Alerta de supervisión</span>
+                    <span className="text-[10px] text-amber-400/80 shrink-0">
+                      {new Date(alert.createdAt).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-amber-100">
+                    <span className="font-mono">{alert.userEmail}</span>:{' '}
+                    {ALERT_LABELS[alert.reason]}
+                  </p>
+                </div>
+              );
+            }
+
+            const message = entry.item;
             const isSelf = message.sender.id === currentUserId;
             return (
               <div
-                key={message.id}
+                key={entry.key}
                 className={`rounded-xl border px-3 py-2 text-xs ${
                   isSelf
                     ? 'border-emerald-500/30 bg-emerald-950/30 ml-4'

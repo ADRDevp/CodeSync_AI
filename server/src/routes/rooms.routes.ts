@@ -53,6 +53,7 @@ roomsRouter.post('/', async (req: Request, res: Response<CreateRoomResponse>) =>
       const room = await createRoom({
         slug: generateRoomSlug(),
         language: input.language,
+        interviewType: input.interviewType,
         createdById: req.user.id,
       });
 

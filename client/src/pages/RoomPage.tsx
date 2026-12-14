@@ -1,5 +1,7 @@
 import {
+  DEFAULT_INTERVIEW_TYPE,
   DEFAULT_LANGUAGE,
+  INTERVIEW_TYPE_LABELS,
   LANGUAGE_LABELS,
   SUPPORTED_LANGUAGES,
   type AiEvaluationDTO,
@@ -12,8 +14,10 @@ import { Link, useParams } from 'react-router-dom';
 import { MonacoBinding } from 'y-monaco';
 import { ChatPanel } from '../components/ChatPanel';
 import { EvaluationReportModal } from '../components/EvaluationReportModal';
+import { VideoCallPanel } from '../components/VideoCallPanel';
 import { useAuth } from '../context/useAuth';
 import { useRoomRealtime } from '../hooks/useRoomRealtime';
+import { useWebRTC } from '../hooks/useWebRTC';
 import { ApiClientError, evaluateRoomApi, finishRoomApi, getRoomApi } from '../lib/api';
 
 const DEFAULT_SNIPPETS: Record<SupportedLanguage, string> = {
@@ -26,6 +30,10 @@ const DEFAULT_SNIPPETS: Record<SupportedLanguage, string> = {
 
 function isSupportedLanguage(value: string): value is SupportedLanguage {
   return (SUPPORTED_LANGUAGES as readonly string[]).includes(value);
+}
+
+function normalizeClipboardText(value: string): string {
+  return value.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
 }
 
 function escapeCssContent(value: string): string {
@@ -63,11 +71,14 @@ export function RoomPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [copiedSlug, setCopiedSlug] = useState(false);
+  const [pasteWarning, setPasteWarning] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [editorInstance, setEditorInstance] = useState<Parameters<OnMount>[0] | null>(null);
 
   const bindingRef = useRef<MonacoBinding | null>(null);
   const seededInitialRef = useRef(false);
+  const lastInternalCopyRef = useRef<string | null>(null);
+  const pasteWarningTimerRef = useRef<number | null>(null);
 
   const handleRemoteLanguageChange = useCallback((nextLanguage: SupportedLanguage) => {
     setLanguage(nextLanguage);
@@ -84,12 +95,15 @@ export function RoomPage() {
 
   const {
     session,
+    socket,
     participants,
     messages,
+    proctorAlerts,
     connectionStatus,
     synced,
     sendChatMessage,
     emitLanguageChange,
+    emitProctorAlert,
   } = useRoomRealtime({
     slug: room ? room.slug : undefined,
     token,
@@ -98,6 +112,116 @@ export function RoomPage() {
     onRoomFinished: handleRemoteRoomFinished,
     onSocketError: handleSocketError,
   });
+
+  const interviewType = room ? room.interviewType : DEFAULT_INTERVIEW_TYPE;
+  const isFinished = room?.status === 'FINISHED';
+
+  const {
+    localCameraStream,
+    localScreenStream,
+    remotePeers,
+    cameraEnabled,
+    micEnabled,
+    screenSharing,
+    mediaError,
+    clearMediaError,
+    toggleCamera,
+    toggleMic,
+    toggleScreenShare,
+  } = useWebRTC({
+    enabled: Boolean(room && interviewType !== 'CODE_ONLY' && !isFinished),
+    roomSlug: room?.slug,
+    socket,
+    currentUserId: user?.id,
+    currentUserRole: user?.role,
+    participants,
+    interviewType,
+    onProctorAlert: emitProctorAlert,
+  });
+
+  useEffect(() => {
+    if (!editorInstance || user?.role !== 'CANDIDATE') {
+      return;
+    }
+
+    const domNode = editorInstance.getDomNode();
+    if (!domNode) {
+      return;
+    }
+
+    const showBlockedToast = (): void => {
+      setPasteWarning(
+        'Pegado externo deshabilitado en modo candidato. Solo puedes pegar código copiado dentro de este editor.',
+      );
+      if (pasteWarningTimerRef.current !== null) {
+        window.clearTimeout(pasteWarningTimerRef.current);
+      }
+      pasteWarningTimerRef.current = window.setTimeout(() => {
+        setPasteWarning(null);
+        pasteWarningTimerRef.current = null;
+      }, 4500);
+    };
+
+    const captureSelection = (): void => {
+      const model = editorInstance.getModel();
+      const selection = editorInstance.getSelection();
+      if (model && selection && !selection.isEmpty()) {
+        lastInternalCopyRef.current = normalizeClipboardText(model.getValueInRange(selection));
+        return;
+      }
+
+      const domSelected = window.getSelection()?.toString() ?? '';
+      if (domSelected.length > 0) {
+        lastInternalCopyRef.current = normalizeClipboardText(domSelected);
+      }
+    };
+
+    const handleCopy = (): void => {
+      captureSelection();
+    };
+
+    const handleCut = (): void => {
+      captureSelection();
+    };
+
+    const handlePaste = (event: ClipboardEvent): void => {
+      const incoming = normalizeClipboardText(event.clipboardData?.getData('text/plain') ?? '');
+      const allowedInternal =
+        incoming.length > 0 &&
+        lastInternalCopyRef.current !== null &&
+        incoming === lastInternalCopyRef.current;
+
+      if (!allowedInternal) {
+        event.preventDefault();
+        event.stopPropagation();
+        showBlockedToast();
+        emitProctorAlert('EXTERNAL_PASTE_ATTEMPT');
+      }
+    };
+
+    const handleDrop = (event: DragEvent): void => {
+      event.preventDefault();
+      event.stopPropagation();
+      showBlockedToast();
+      emitProctorAlert('EXTERNAL_PASTE_ATTEMPT');
+    };
+
+    domNode.addEventListener('copy', handleCopy, { capture: true });
+    domNode.addEventListener('cut', handleCut, { capture: true });
+    domNode.addEventListener('paste', handlePaste, { capture: true });
+    domNode.addEventListener('drop', handleDrop, { capture: true });
+
+    return () => {
+      domNode.removeEventListener('copy', handleCopy, { capture: true });
+      domNode.removeEventListener('cut', handleCut, { capture: true });
+      domNode.removeEventListener('paste', handlePaste, { capture: true });
+      domNode.removeEventListener('drop', handleDrop, { capture: true });
+      if (pasteWarningTimerRef.current !== null) {
+        window.clearTimeout(pasteWarningTimerRef.current);
+        pasteWarningTimerRef.current = null;
+      }
+    };
+  }, [editorInstance, user?.role, emitProctorAlert]);
 
   useEffect(() => {
     if (!slug) {
@@ -305,7 +429,7 @@ export function RoomPage() {
     );
   }
 
-  const isFinished = room.status === 'FINISHED';
+  const roomIsFinished = room.status === 'FINISHED';
   const isCreatorInterviewer = user?.role === 'INTERVIEWER' && user.id === room.createdById;
   const canFinish = isCreatorInterviewer && room.status === 'ACTIVE';
 
@@ -334,12 +458,15 @@ export function RoomPage() {
           </div>
           <span
             className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-              isFinished
+              roomIsFinished
                 ? 'border border-amber-500/30 bg-amber-500/15 text-amber-300'
                 : 'border border-emerald-500/30 bg-emerald-500/15 text-emerald-300'
             }`}
           >
             {room.status}
+          </span>
+          <span className="hidden rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-300 sm:inline-flex">
+            {INTERVIEW_TYPE_LABELS[room.interviewType]}
           </span>
         </div>
 
@@ -350,7 +477,7 @@ export function RoomPage() {
           <select
             id="room-language"
             value={language}
-            disabled={isFinished}
+            disabled={roomIsFinished}
             onChange={(event) => handleLanguageChange(event.target.value as SupportedLanguage)}
             className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-white focus:border-emerald-500 focus:outline-none disabled:opacity-60"
           >
@@ -362,6 +489,19 @@ export function RoomPage() {
           </select>
         </div>
       </header>
+
+      {pasteWarning && (
+        <div className="border-b border-amber-500/40 bg-amber-950/80 px-5 py-2 text-xs text-amber-200 flex items-center justify-between">
+          <span>{pasteWarning}</span>
+          <button
+            type="button"
+            onClick={() => setPasteWarning(null)}
+            className="text-amber-300 hover:text-white"
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
 
       {errorMessage && (
         <div className="border-b border-rose-500/40 bg-rose-950/70 px-5 py-2 text-xs text-rose-200 flex items-center justify-between">
@@ -377,7 +517,7 @@ export function RoomPage() {
       )}
 
       <div className="flex flex-1 flex-col overflow-hidden lg:flex-row">
-        <section className="h-[60vh] w-full border-b border-slate-800 lg:h-full lg:w-[70%] lg:border-b-0 lg:border-r">
+        <section className="h-[55vh] w-full border-b border-slate-800 lg:h-full lg:w-[70%] lg:border-b-0 lg:border-r">
           <Editor
             height="100%"
             theme="vs-dark"
@@ -389,7 +529,7 @@ export function RoomPage() {
               fontSize: 14,
               automaticLayout: true,
               scrollBeyondLastLine: false,
-              readOnly: isFinished || !synced,
+              readOnly: roomIsFinished || !synced,
             }}
           />
         </section>
@@ -399,11 +539,33 @@ export function RoomPage() {
           currentUserId={user?.id}
           participants={participants}
           messages={messages}
+          proctorAlerts={proctorAlerts}
           connectionStatus={connectionStatus}
           onSendMessage={sendChatMessage}
+          topSlot={
+            room.interviewType !== 'CODE_ONLY' ? (
+              <VideoCallPanel
+                interviewType={room.interviewType}
+                currentUserEmail={user?.email ?? ''}
+                currentUserRole={user?.role}
+                isFinished={roomIsFinished}
+                localCameraStream={localCameraStream}
+                localScreenStream={localScreenStream}
+                remotePeers={remotePeers}
+                cameraEnabled={cameraEnabled}
+                micEnabled={micEnabled}
+                screenSharing={screenSharing}
+                mediaError={mediaError}
+                onClearMediaError={clearMediaError}
+                onToggleCamera={toggleCamera}
+                onToggleMic={toggleMic}
+                onToggleScreenShare={toggleScreenShare}
+              />
+            ) : undefined
+          }
           footer={
             <>
-              {isFinished && (
+              {roomIsFinished && (
                 <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
                   Entrevista finalizada. El editor está en modo solo lectura.
                 </div>
@@ -428,7 +590,7 @@ export function RoomPage() {
                 >
                   {isEvaluating ? 'Finalizando y evaluando con IA...' : 'Finalizar y Evaluar'}
                 </button>
-              ) : isFinished && isCreatorInterviewer && !evaluation ? (
+              ) : roomIsFinished && isCreatorInterviewer && !evaluation ? (
                 <button
                   type="button"
                   disabled={isEvaluating}
@@ -438,7 +600,7 @@ export function RoomPage() {
                   {isEvaluating ? 'Evaluando con IA...' : 'Evaluar con IA'}
                 </button>
               ) : (
-                !isFinished && (
+                !roomIsFinished && (
                   <p className="text-center text-xs text-slate-400">
                     Solo el entrevistador creador puede finalizar y evaluar la sesión.
                   </p>

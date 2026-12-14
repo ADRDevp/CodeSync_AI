@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { roomStatusSchema, roomSlugParamSchema, supportedLanguageSchema } from './schemas.js';
-import type { RoomStatus, SupportedLanguage, UserRole } from './constants.js';
+import type { InterviewType, RoomStatus, SupportedLanguage, UserRole } from './constants.js';
 
 export interface PresenceUser {
   id: string;
@@ -16,6 +16,29 @@ export interface ChatMessage {
   content: string;
   createdAt: string;
 }
+
+export const PROCTOR_ALERT_REASONS = ['EXTERNAL_PASTE_ATTEMPT', 'SCREEN_SHARE_STOPPED'] as const;
+export type ProctorAlertReason = (typeof PROCTOR_ALERT_REASONS)[number];
+
+export const webrtcSessionDescriptionSchema = z
+  .object({
+    type: z.enum(['offer', 'answer', 'pranswer', 'rollback']),
+    sdp: z.string().optional(),
+  })
+  .strict();
+
+export type WebRtcSessionDescription = z.infer<typeof webrtcSessionDescriptionSchema>;
+
+export const webrtcIceCandidateSchema = z
+  .object({
+    candidate: z.string().optional(),
+    sdpMid: z.string().nullable().optional(),
+    sdpMLineIndex: z.number().int().nonnegative().nullable().optional(),
+    usernameFragment: z.string().nullable().optional(),
+  })
+  .strict();
+
+export type WebRtcIceCandidate = z.infer<typeof webrtcIceCandidateSchema>;
 
 export const joinRoomPayloadSchema = roomSlugParamSchema;
 export type JoinRoomPayload = z.infer<typeof joinRoomPayloadSchema>;
@@ -42,6 +65,67 @@ export const chatMessagePayloadSchema = z
   })
   .strict();
 export type ChatMessagePayload = z.infer<typeof chatMessagePayloadSchema>;
+
+export const webrtcOfferPayloadSchema = z
+  .object({
+    roomSlug: roomSlugParamSchema.shape.slug,
+    targetUserId: z.uuid(),
+    sdp: webrtcSessionDescriptionSchema,
+  })
+  .strict();
+export type WebRtcOfferPayload = z.infer<typeof webrtcOfferPayloadSchema>;
+
+export const webrtcAnswerPayloadSchema = z
+  .object({
+    roomSlug: roomSlugParamSchema.shape.slug,
+    targetUserId: z.uuid(),
+    sdp: webrtcSessionDescriptionSchema,
+  })
+  .strict();
+export type WebRtcAnswerPayload = z.infer<typeof webrtcAnswerPayloadSchema>;
+
+export const webrtcIceCandidatePayloadSchema = z
+  .object({
+    roomSlug: roomSlugParamSchema.shape.slug,
+    targetUserId: z.uuid(),
+    candidate: webrtcIceCandidateSchema,
+  })
+  .strict();
+export type WebRtcIceCandidatePayload = z.infer<typeof webrtcIceCandidatePayloadSchema>;
+
+export const mediaStateChangePayloadSchema = z
+  .object({
+    roomSlug: roomSlugParamSchema.shape.slug,
+    userId: z.uuid(),
+    cameraEnabled: z.boolean(),
+    micEnabled: z.boolean(),
+    screenSharing: z.boolean(),
+  })
+  .strict();
+export type MediaStateChangePayload = z.infer<typeof mediaStateChangePayloadSchema>;
+
+export const proctorAlertPayloadSchema = z
+  .object({
+    roomSlug: roomSlugParamSchema.shape.slug,
+    userId: z.uuid(),
+    userEmail: z.email(),
+    reason: z.enum(PROCTOR_ALERT_REASONS),
+    createdAt: z.string().min(1),
+  })
+  .strict();
+export type ProctorAlertPayload = z.infer<typeof proctorAlertPayloadSchema>;
+
+export interface RelayedWebRtcOfferPayload extends WebRtcOfferPayload {
+  fromUserId: string;
+}
+
+export interface RelayedWebRtcAnswerPayload extends WebRtcAnswerPayload {
+  fromUserId: string;
+}
+
+export interface RelayedWebRtcIceCandidatePayload extends WebRtcIceCandidatePayload {
+  fromUserId: string;
+}
 
 export const yjsBinaryPayloadSchema = z.object({
   slug: roomSlugParamSchema.shape.slug,
@@ -80,6 +164,7 @@ export type JoinRoomAck =
       ok: true;
       roomSlug: string;
       language: SupportedLanguage;
+      interviewType: InterviewType;
       status: RoomStatus;
       self: PresenceUser;
     }
@@ -100,6 +185,11 @@ export interface ClientToServerEvents {
   'chat-message': (payload: ChatMessagePayload) => void;
   'yjs-update': (payload: YjsBinaryPayload) => void;
   'yjs-awareness-update': (payload: YjsBinaryPayload) => void;
+  'webrtc-offer': (payload: WebRtcOfferPayload) => void;
+  'webrtc-answer': (payload: WebRtcAnswerPayload) => void;
+  'webrtc-ice-candidate': (payload: WebRtcIceCandidatePayload) => void;
+  'media-state-change': (payload: MediaStateChangePayload) => void;
+  'proctor-alert': (payload: ProctorAlertPayload) => void;
 }
 
 export interface ServerToClientEvents {
@@ -110,5 +200,10 @@ export interface ServerToClientEvents {
   'yjs-sync': (payload: YjsBinaryPayload) => void;
   'yjs-update': (payload: YjsBinaryPayload) => void;
   'yjs-awareness-update': (payload: YjsBinaryPayload) => void;
+  'webrtc-offer': (payload: RelayedWebRtcOfferPayload) => void;
+  'webrtc-answer': (payload: RelayedWebRtcAnswerPayload) => void;
+  'webrtc-ice-candidate': (payload: RelayedWebRtcIceCandidatePayload) => void;
+  'media-state-change': (payload: MediaStateChangePayload) => void;
+  'proctor-alert': (payload: ProctorAlertPayload) => void;
   'socket-error': (payload: SocketErrorPayload) => void;
 }

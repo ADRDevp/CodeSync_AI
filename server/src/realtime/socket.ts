@@ -4,7 +4,12 @@ import {
   chatMessagePayloadSchema,
   joinRoomPayloadSchema,
   languageChangePayloadSchema,
+  mediaStateChangePayloadSchema,
+  proctorAlertPayloadSchema,
   roomSlugOnlyPayloadSchema,
+  webrtcAnswerPayloadSchema,
+  webrtcIceCandidatePayloadSchema,
+  webrtcOfferPayloadSchema,
   type ChatMessage,
   type ClientToServerEvents,
   type PresenceUser,
@@ -163,6 +168,7 @@ export function initSocketServer(
             ok: true,
             roomSlug: slug,
             language: joined.language,
+            interviewType: joined.interviewType,
             status: joined.status,
             self: presence,
           });
@@ -346,6 +352,126 @@ export function initSocketServer(
       };
 
       io.to(slug).emit('chat-message', message);
+    });
+
+    socket.on('webrtc-offer', (rawPayload) => {
+      const parsed = webrtcOfferPayloadSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        socket.emit('socket-error', {
+          code: 'INVALID_WEBRTC_OFFER',
+          message: 'Invalid WebRTC offer payload',
+        });
+        return;
+      }
+
+      const { roomSlug, targetUserId, sdp } = parsed.data;
+      if (!yjsRoomManager.isParticipant(roomSlug, socket.id)) {
+        return;
+      }
+
+      const targetSockets = yjsRoomManager.getSocketIdsForUserInRoom(roomSlug, targetUserId);
+      for (const targetSocketId of targetSockets) {
+        if (targetSocketId !== socket.id) {
+          io.to(targetSocketId).emit('webrtc-offer', {
+            roomSlug,
+            targetUserId,
+            sdp,
+            fromUserId: presence.id,
+          });
+        }
+      }
+    });
+
+    socket.on('webrtc-answer', (rawPayload) => {
+      const parsed = webrtcAnswerPayloadSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        socket.emit('socket-error', {
+          code: 'INVALID_WEBRTC_ANSWER',
+          message: 'Invalid WebRTC answer payload',
+        });
+        return;
+      }
+
+      const { roomSlug, targetUserId, sdp } = parsed.data;
+      if (!yjsRoomManager.isParticipant(roomSlug, socket.id)) {
+        return;
+      }
+
+      const targetSockets = yjsRoomManager.getSocketIdsForUserInRoom(roomSlug, targetUserId);
+      for (const targetSocketId of targetSockets) {
+        if (targetSocketId !== socket.id) {
+          io.to(targetSocketId).emit('webrtc-answer', {
+            roomSlug,
+            targetUserId,
+            sdp,
+            fromUserId: presence.id,
+          });
+        }
+      }
+    });
+
+    socket.on('webrtc-ice-candidate', (rawPayload) => {
+      const parsed = webrtcIceCandidatePayloadSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        return;
+      }
+
+      const { roomSlug, targetUserId, candidate } = parsed.data;
+      if (!yjsRoomManager.isParticipant(roomSlug, socket.id)) {
+        return;
+      }
+
+      const targetSockets = yjsRoomManager.getSocketIdsForUserInRoom(roomSlug, targetUserId);
+      for (const targetSocketId of targetSockets) {
+        if (targetSocketId !== socket.id) {
+          io.to(targetSocketId).emit('webrtc-ice-candidate', {
+            roomSlug,
+            targetUserId,
+            candidate,
+            fromUserId: presence.id,
+          });
+        }
+      }
+    });
+
+    socket.on('media-state-change', (rawPayload) => {
+      const parsed = mediaStateChangePayloadSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        return;
+      }
+
+      const { roomSlug, cameraEnabled, micEnabled, screenSharing } = parsed.data;
+      if (!yjsRoomManager.isParticipant(roomSlug, socket.id)) {
+        return;
+      }
+
+      socket.to(roomSlug).emit('media-state-change', {
+        roomSlug,
+        userId: presence.id,
+        cameraEnabled,
+        micEnabled,
+        screenSharing,
+      });
+    });
+
+    socket.on('proctor-alert', (rawPayload) => {
+      const parsed = proctorAlertPayloadSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        return;
+      }
+
+      const { roomSlug, reason } = parsed.data;
+      if (!yjsRoomManager.isParticipant(roomSlug, socket.id)) {
+        return;
+      }
+
+      io.to(roomSlug).emit('proctor-alert', {
+        roomSlug,
+        userId: presence.id,
+        userEmail: presence.email,
+        reason,
+        createdAt: new Date().toISOString(),
+      });
     });
 
     socket.on('disconnect', () => {

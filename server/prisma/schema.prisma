@@ -17,6 +17,12 @@ enum RoomStatus {
   FINISHED
 }
 
+enum InterviewType {
+  CODE_ONLY
+  LIVE_VIDEO
+  PROCTORED_SCREEN
+}
+
 model User {
   id           String   @id @default(uuid()) @db.Uuid
   email        String   @unique
@@ -30,12 +36,13 @@ model User {
 }
 
 model Room {
-  id          String     @id @default(uuid()) @db.Uuid
-  slug        String     @unique
-  language    String     @default("javascript")
-  status      RoomStatus @default(ACTIVE)
-  createdById String     @map("created_by_id") @db.Uuid
-  createdAt   DateTime   @default(now()) @map("created_at")
+  id            String        @id @default(uuid()) @db.Uuid
+  slug          String        @unique
+  language      String        @default("javascript")
+  interviewType InterviewType @default(LIVE_VIDEO) @map("interview_type")
+  status        RoomStatus    @default(ACTIVE)
+  createdById   String        @map("created_by_id") @db.Uuid
+  createdAt     DateTime      @default(now()) @map("created_at")
 
   createdBy   User              @relation(fields: [createdById], references: [id], onDelete: Restrict)
   snapshots   SessionSnapshot[]

@@ -16,3 +16,14 @@ export const LANGUAGE_LABELS: Record<SupportedLanguage, string> = {
   java: 'Java',
   cpp: 'C++',
 };
+
+export const INTERVIEW_TYPES = ['CODE_ONLY', 'LIVE_VIDEO', 'PROCTORED_SCREEN'] as const;
+export type InterviewType = (typeof INTERVIEW_TYPES)[number];
+
+export const DEFAULT_INTERVIEW_TYPE: InterviewType = 'LIVE_VIDEO';
+
+export const INTERVIEW_TYPE_LABELS: Record<InterviewType, string> = {
+  CODE_ONLY: 'Solo Código',
+  LIVE_VIDEO: 'Entrevista con Cámara',
+  PROCTORED_SCREEN: 'Entrevista Supervisada con Pantalla',
+};

@@ -1,6 +1,8 @@
 import {
+  DEFAULT_INTERVIEW_TYPE,
   DEFAULT_LANGUAGE,
   SUPPORTED_LANGUAGES,
+  type InterviewType,
   type PresenceUser,
   type RoomStatus,
   type SupportedLanguage,
@@ -26,6 +28,7 @@ interface ManagedRoom {
   roomId: string;
   slug: string;
   language: SupportedLanguage;
+  interviewType: InterviewType;
   status: RoomStatus;
   doc: Y.Doc;
   awareness: Awareness;
@@ -60,6 +63,7 @@ export class YjsRoomManager {
       roomId: '',
       slug,
       language: DEFAULT_LANGUAGE,
+      interviewType: DEFAULT_INTERVIEW_TYPE,
       status: 'ACTIVE',
       doc,
       awareness,
@@ -86,6 +90,7 @@ export class YjsRoomManager {
         managed.language = isSupportedLanguage(dbRoom.language)
           ? dbRoom.language
           : DEFAULT_LANGUAGE;
+        managed.interviewType = dbRoom.interviewType;
         managed.status = dbRoom.status;
 
         const initialCode = await getInitialRoomCode(dbRoom.id);
@@ -203,6 +208,7 @@ export class YjsRoomManager {
     user: PresenceUser,
   ): Promise<{
     language: SupportedLanguage;
+    interviewType: InterviewType;
     status: RoomStatus;
     users: PresenceUser[];
     yjsState: Uint8Array;
@@ -225,6 +231,7 @@ export class YjsRoomManager {
 
     return {
       language: room.language,
+      interviewType: room.interviewType,
       status: room.status,
       users: this.getUniqueUsers(room),
       yjsState,
@@ -317,6 +324,21 @@ export class YjsRoomManager {
   isParticipant(slug: string, socketId: string): boolean {
     const room = this.rooms.get(slug);
     return Boolean(room && !room.destroyed && room.participants.has(socketId));
+  }
+
+  getSocketIdsForUserInRoom(slug: string, userId: string): string[] {
+    const room = this.rooms.get(slug);
+    if (!room || room.destroyed) {
+      return [];
+    }
+
+    const matchingSocketIds: string[] = [];
+    for (const [socketId, participant] of room.participants.entries()) {
+      if (participant.id === userId) {
+        matchingSocketIds.push(socketId);
+      }
+    }
+    return matchingSocketIds;
   }
 
   async leaveRoom(

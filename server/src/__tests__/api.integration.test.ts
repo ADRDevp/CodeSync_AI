@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { Role, RoomStatus } from '@prisma/client';
+import type { InterviewType, Role, RoomStatus } from '@prisma/client';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,6 +15,7 @@ interface StoredRoom {
   id: string;
   slug: string;
   language: string;
+  interviewType: InterviewType;
   status: RoomStatus;
   createdById: string;
   createdAt: Date;
@@ -133,12 +134,18 @@ vi.mock('../lib/prisma.js', () => {
       create: ({
         data,
       }: {
-        data: { slug: string; language: string; createdById: string };
+        data: {
+          slug: string;
+          language: string;
+          interviewType: InterviewType;
+          createdById: string;
+        };
       }): Promise<StoredRoom> => {
         const created: StoredRoom = {
           id: crypto.randomUUID(),
           slug: data.slug,
           language: data.language,
+          interviewType: data.interviewType,
           status: 'ACTIVE',
           createdById: data.createdById,
           createdAt: new Date(),
@@ -297,6 +304,7 @@ interface RoomBody {
     id: string;
     slug: string;
     language: string;
+    interviewType: InterviewType;
     status: RoomStatus;
     latestEvaluation?: {
       id: string;
@@ -417,12 +425,13 @@ describe('CodeSync AI API integration', () => {
     const createRoomRes = await request(app)
       .post('/api/rooms')
       .set('Authorization', `Bearer ${interviewerToken}`)
-      .send({ language: 'typescript' });
+      .send({ language: 'typescript', interviewType: 'PROCTORED_SCREEN' });
 
     expect(createRoomRes.status).toBe(201);
     const createdRoom = (createRoomRes.body as RoomBody).room;
     expect(createdRoom.slug).toMatch(/^[a-z0-9]{4}-[a-z0-9]{4}$/);
     expect(createdRoom.language).toBe('typescript');
+    expect(createdRoom.interviewType).toBe('PROCTORED_SCREEN');
     expect(createdRoom.status).toBe('ACTIVE');
 
     const candidateFinishAttempt = await request(app)

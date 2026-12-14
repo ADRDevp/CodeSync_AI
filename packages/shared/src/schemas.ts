@@ -1,9 +1,17 @@
 import { z } from 'zod';
-import { DEFAULT_LANGUAGE, ROOM_STATUSES, SUPPORTED_LANGUAGES, USER_ROLES } from './constants.js';
+import {
+  DEFAULT_INTERVIEW_TYPE,
+  DEFAULT_LANGUAGE,
+  INTERVIEW_TYPES,
+  ROOM_STATUSES,
+  SUPPORTED_LANGUAGES,
+  USER_ROLES,
+} from './constants.js';
 
 export const userRoleSchema = z.enum(USER_ROLES);
 export const roomStatusSchema = z.enum(ROOM_STATUSES);
 export const supportedLanguageSchema = z.enum(SUPPORTED_LANGUAGES);
+export const interviewTypeSchema = z.enum(INTERVIEW_TYPES);
 
 export const registerRequestSchema = z
   .object({
@@ -33,6 +41,7 @@ export type LoginRequest = z.infer<typeof loginRequestSchema>;
 export const createRoomRequestSchema = z
   .object({
     language: supportedLanguageSchema.default(DEFAULT_LANGUAGE),
+    interviewType: interviewTypeSchema.default(DEFAULT_INTERVIEW_TYPE),
   })
   .strict();
 

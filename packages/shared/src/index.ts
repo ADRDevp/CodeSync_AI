@@ -2,7 +2,7 @@ export * from './constants.js';
 export * from './schemas.js';
 export * from './socket.js';
 
-import type { RoomStatus, UserRole } from './constants.js';
+import type { InterviewType, RoomStatus, UserRole } from './constants.js';
 
 export type ISODateString = string;
 
@@ -17,6 +17,7 @@ export interface RoomDTO {
   id: string;
   slug: string;
   language: string;
+  interviewType: InterviewType;
   status: RoomStatus;
   createdById: string;
   createdAt: ISODateString;

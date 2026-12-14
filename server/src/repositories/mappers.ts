@@ -57,6 +57,7 @@ export function toRoomDTO(room: Room): RoomDTO {
     id: room.id,
     slug: room.slug,
     language: room.language,
+    interviewType: room.interviewType,
     status: room.status,
     createdById: room.createdById,
     createdAt: room.createdAt.toISOString(),
