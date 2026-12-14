@@ -2,60 +2,111 @@ import type { InterviewType, UserRole } from '@codesync/shared';
 import { useEffect, useRef, useState } from 'react';
 import type { RemotePeerMedia } from '../hooks/useWebRTC';
 
-interface VideoTileProps {
+interface MediaElementProps {
+  stream: MediaStream | null;
+  muted: boolean;
+  className: string;
+}
+
+function MediaElement({ stream, muted, className }: MediaElementProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const trackSignature = stream
+    ? stream
+        .getTracks()
+        .map((track) => `${track.id}:${track.readyState}:${String(track.muted)}`)
+        .join('|')
+    : 'none';
+
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    if (!videoEl) {
+      return;
+    }
+
+    const triggerPlayback = (): void => {
+      if (videoEl.srcObject !== stream) {
+        videoEl.srcObject = stream;
+      }
+      if (stream) {
+        void videoEl.play().catch(() => {});
+      }
+    };
+
+    triggerPlayback();
+
+    if (!stream) {
+      return;
+    }
+
+    const handleTrackChange = (): void => {
+      triggerPlayback();
+    };
+
+    stream.addEventListener('addtrack', handleTrackChange);
+    stream.addEventListener('removetrack', handleTrackChange);
+
+    return () => {
+      stream.removeEventListener('addtrack', handleTrackChange);
+      stream.removeEventListener('removetrack', handleTrackChange);
+    };
+  }, [stream, trackSignature]);
+
+  return (
+    <video
+      ref={videoRef}
+      autoPlay
+      playsInline
+      muted={muted}
+      onLoadedMetadata={(event) => {
+        void event.currentTarget.play().catch(() => {});
+      }}
+      className={className}
+    />
+  );
+}
+
+interface MediaTileProps {
   stream: MediaStream | null;
   label: string;
   roleLabel: string;
-  muted?: boolean;
+  muted: boolean;
   cameraEnabled: boolean;
   micEnabled: boolean;
   screenSharing: boolean;
   onExpand?: () => void;
 }
 
-function StreamVideo({
-  stream,
-  muted = false,
-  className,
-}: {
-  stream: MediaStream | null;
-  muted?: boolean;
-  className: string;
-}) {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-
-  useEffect(() => {
-    const el = videoRef.current;
-    if (!el) {
-      return;
-    }
-    el.srcObject = stream;
-  }, [stream]);
-
-  return <video ref={videoRef} autoPlay playsInline muted={muted} className={className} />;
-}
-
-function VideoTile({
+function RemoteMediaTile({
   stream,
   label,
   roleLabel,
-  muted = false,
+  muted,
   cameraEnabled,
   micEnabled,
   screenSharing,
   onExpand,
-}: VideoTileProps) {
-  const hasVideoTrack = (stream?.getVideoTracks().length ?? 0) > 0;
+}: MediaTileProps) {
+  const hasActiveVideoTrack =
+    stream !== null &&
+    stream.getVideoTracks().some((track) => track.readyState === 'live' && !track.muted);
+  const showVideoSurface =
+    stream !== null && (hasActiveVideoTrack || cameraEnabled || screenSharing);
 
   return (
     <div className="relative aspect-video overflow-hidden rounded-lg border border-slate-800 bg-slate-950">
-      {stream && hasVideoTrack ? (
-        <StreamVideo stream={stream} muted={muted} className="h-full w-full object-cover" />
-      ) : (
+      {stream !== null && (
+        <MediaElement
+          stream={stream}
+          muted={muted}
+          className={`h-full w-full object-cover ${showVideoSurface ? 'block' : 'hidden'}`}
+        />
+      )}
+
+      {!showVideoSurface && (
         <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-slate-500">
           <span className="text-xs font-medium text-slate-300 truncate max-w-[90%]">{label}</span>
           <span className="text-[10px]">
-            {cameraEnabled ? 'Conectando video...' : 'Cámara apagada'}
+            {cameraEnabled || screenSharing ? 'Conectando video...' : 'Cámara apagada'}
           </span>
         </div>
       )}
@@ -77,7 +128,7 @@ function VideoTile({
           >
             {micEnabled ? 'Mic' : 'Mute'}
           </span>
-          {onExpand && stream && hasVideoTrack && (
+          {onExpand && showVideoSurface && (
             <button
               type="button"
               onClick={onExpand}
@@ -130,6 +181,7 @@ export function VideoCallPanel({
   const [expandedPeer, setExpandedPeer] = useState<{
     label: string;
     stream: MediaStream;
+    isLocal: boolean;
   } | null>(null);
 
   const localPreviewStream = localScreenStream ?? localCameraStream;
@@ -213,7 +265,7 @@ export function VideoCallPanel({
       )}
 
       <div className="grid grid-cols-2 gap-2">
-        <VideoTile
+        <RemoteMediaTile
           stream={localPreviewStream}
           label={currentUserEmail}
           roleLabel="Tú"
@@ -227,17 +279,19 @@ export function VideoCallPanel({
                   setExpandedPeer({
                     label: `${currentUserEmail} (Tu pantalla)`,
                     stream: localScreenStream,
+                    isLocal: true,
                   }),
               }
             : {})}
         />
 
         {remotePeers.map((peer) => (
-          <VideoTile
+          <RemoteMediaTile
             key={peer.userId}
             stream={peer.stream}
             label={peer.email}
             roleLabel={peer.role === 'INTERVIEWER' ? 'INT' : 'CAN'}
+            muted={false}
             cameraEnabled={peer.cameraEnabled}
             micEnabled={peer.micEnabled}
             screenSharing={peer.screenSharing}
@@ -247,6 +301,7 @@ export function VideoCallPanel({
                     setExpandedPeer({
                       label: `${peer.email}${peer.screenSharing ? ' (Pantalla)' : ''}`,
                       stream: peer.stream as MediaStream,
+                      isLocal: false,
                     }),
                 }
               : {})}
@@ -276,9 +331,9 @@ export function VideoCallPanel({
               </button>
             </div>
             <div className="bg-black flex-1 overflow-hidden flex items-center justify-center">
-              <StreamVideo
+              <MediaElement
                 stream={expandedPeer.stream}
-                muted
+                muted={expandedPeer.isLocal}
                 className="max-h-[80vh] w-full object-contain"
               />
             </div>
