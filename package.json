@@ -1,0 +1,41 @@
+{
+  "name": "codesync-ai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "client",
+    "server"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "npm run build:shared && npm run build -w server && npm run build -w client",
+    "build:shared": "npm run build -w @codesync/shared",
+    "test": "npm run build:shared && npm test -w server",
+    "typecheck": "npm run build:shared && npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "dev:server": "npm run dev -w server",
+    "dev:client": "npm run dev -w client",
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "prisma:validate": "npm run prisma:validate -w server",
+    "prisma:migrate": "npm run prisma:migrate -w server",
+    "prisma:generate": "npm run prisma:generate -w server"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.0.0",
+    "eslint": "^9.0.0",
+    "eslint-config-prettier": "^10.0.0",
+    "eslint-plugin-react-hooks": "^5.0.0",
+    "eslint-plugin-react-refresh": "^0.4.0",
+    "globals": "^16.0.0",
+    "prettier": "^3.0.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.0.0"
+  }
+}
