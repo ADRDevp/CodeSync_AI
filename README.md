@@ -11,8 +11,8 @@ Plataforma de entrevistas técnicas colaborativas en tiempo real con edición li
 
 ## Live Demo & Video Walkthrough
 
-- [🔗 Ver Demo en Vivo](https://tu-app.vercel.app)
-- [🎥 Ver Video Demo](https://youtu.be/tu-video)
+- [🔗 PENDIENTE](https://tu-app.vercel.app)
+- [🎥 PENDIENTE](https://youtu.be/tu-video)
 
 ---
 
