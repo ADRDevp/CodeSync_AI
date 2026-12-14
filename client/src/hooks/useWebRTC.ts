@@ -106,13 +106,6 @@ function formatMediaError(error: unknown, actionLabel: string): string {
   return `No se pudo iniciar ${actionLabel}.`;
 }
 
-function findTransceiverByKind(
-  pc: RTCPeerConnection,
-  kind: 'audio' | 'video',
-): RTCRtpTransceiver | undefined {
-  return pc.getTransceivers().find((transceiver) => transceiver.receiver.track.kind === kind);
-}
-
 export function useWebRTC({
   enabled,
   roomSlug,
@@ -145,6 +138,7 @@ export function useWebRTC({
     Map<string, { cameraEnabled: boolean; micEnabled: boolean; screenSharing: boolean }>
   >(new Map());
   const makingOfferRef = useRef<Map<string, boolean>>(new Map());
+  const pendingNegotiationRef = useRef<Set<string>>(new Set());
 
   const participantsRef = useRef(participants);
   const onProctorAlertRef = useRef(onProctorAlert);
@@ -213,11 +207,14 @@ export function useWebRTC({
 
   const getDesiredLocalTracks = useCallback((): {
     audioTrack: MediaStreamTrack | null;
+    audioStream: MediaStream | null;
     videoTrack: MediaStreamTrack | null;
+    videoStream: MediaStream | null;
   } => {
     const audioTrack = micEnabledRef.current
       ? (cameraStreamRef.current?.getAudioTracks().find((t) => t.readyState === 'live') ?? null)
       : null;
+    const audioStream = audioTrack ? cameraStreamRef.current : null;
 
     const screenVideoTrack = screenSharingRef.current
       ? (screenStreamRef.current?.getVideoTracks().find((t) => t.readyState === 'live') ?? null)
@@ -227,64 +224,77 @@ export function useWebRTC({
       ? (cameraStreamRef.current?.getVideoTracks().find((t) => t.readyState === 'live') ?? null)
       : null;
 
+    const videoTrack = screenVideoTrack ?? cameraVideoTrack;
+    const videoStream = screenVideoTrack
+      ? screenStreamRef.current
+      : cameraVideoTrack
+        ? cameraStreamRef.current
+        : null;
+
     return {
       audioTrack,
-      videoTrack: screenVideoTrack ?? cameraVideoTrack,
+      audioStream,
+      videoTrack,
+      videoStream,
     };
   }, []);
 
   const syncTracksOnPeer = useCallback(
-    async (pc: RTCPeerConnection, allowNewTransceivers: boolean): Promise<boolean> => {
-      const { audioTrack, videoTrack } = getDesiredLocalTracks();
-      let needsRenegotiation = false;
+    async (pc: RTCPeerConnection): Promise<boolean> => {
+      const { audioTrack, audioStream, videoTrack, videoStream } = getDesiredLocalTracks();
+      let sdpChanged = false;
 
-      let audioTransceiver = findTransceiverByKind(pc, 'audio');
-      if (!audioTransceiver && allowNewTransceivers) {
-        audioTransceiver = pc.addTransceiver('audio', { direction: 'sendrecv' });
-        needsRenegotiation = true;
-      }
-      if (audioTransceiver) {
-        if (audioTransceiver.direction !== 'sendrecv') {
-          audioTransceiver.direction = 'sendrecv';
-          needsRenegotiation = true;
-        }
-        if (audioTransceiver.sender.track !== audioTrack) {
-          await audioTransceiver.sender.replaceTrack(audioTrack);
-        }
-      }
+      const senders = pc.getSenders();
+      const activeAudioSender = senders.find((sender) => sender.track?.kind === 'audio');
+      const activeVideoSender = senders.find((sender) => sender.track?.kind === 'video');
 
-      let videoTransceiver = findTransceiverByKind(pc, 'video');
-      if (!videoTransceiver && allowNewTransceivers) {
-        videoTransceiver = pc.addTransceiver('video', { direction: 'sendrecv' });
-        needsRenegotiation = true;
-      }
-      if (videoTransceiver) {
-        if (videoTransceiver.direction !== 'sendrecv') {
-          videoTransceiver.direction = 'sendrecv';
-          needsRenegotiation = true;
+      if (audioTrack && audioStream) {
+        if (activeAudioSender) {
+          if (activeAudioSender.track !== audioTrack) {
+            await activeAudioSender.replaceTrack(audioTrack);
+          }
+        } else {
+          pc.addTrack(audioTrack, audioStream);
+          sdpChanged = true;
         }
-        if (videoTransceiver.sender.track !== videoTrack) {
-          await videoTransceiver.sender.replaceTrack(videoTrack);
-        }
+      } else if (activeAudioSender) {
+        pc.removeTrack(activeAudioSender);
+        sdpChanged = true;
       }
 
-      return needsRenegotiation;
+      if (videoTrack && videoStream) {
+        if (activeVideoSender) {
+          if (activeVideoSender.track !== videoTrack) {
+            await activeVideoSender.replaceTrack(videoTrack);
+          }
+        } else {
+          pc.addTrack(videoTrack, videoStream);
+          sdpChanged = true;
+        }
+      } else if (activeVideoSender) {
+        pc.removeTrack(activeVideoSender);
+        sdpChanged = true;
+      }
+
+      return sdpChanged;
     },
     [getDesiredLocalTracks],
   );
 
   const sendOfferToPeer = useCallback(
     async (remoteUserId: string, pc: RTCPeerConnection) => {
-      if (
-        !socket ||
-        !roomSlug ||
-        makingOfferRef.current.get(remoteUserId) ||
-        pc.signalingState !== 'stable'
-      ) {
+      if (!socket || !roomSlug) {
         return;
       }
 
+      if (makingOfferRef.current.get(remoteUserId) || pc.signalingState !== 'stable') {
+        pendingNegotiationRef.current.add(remoteUserId);
+        return;
+      }
+
+      pendingNegotiationRef.current.delete(remoteUserId);
       makingOfferRef.current.set(remoteUserId, true);
+
       try {
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
@@ -296,7 +306,11 @@ export function useWebRTC({
           });
         }
       } catch (error: unknown) {
-        console.error(`[WebRTC] failed to create offer for ${remoteUserId}:`, error);
+        console.error(
+          '[WebRTC]',
+          `createOffer/setLocalDescription failed for ${remoteUserId}:`,
+          error,
+        );
       } finally {
         makingOfferRef.current.set(remoteUserId, false);
       }
@@ -308,8 +322,8 @@ export function useWebRTC({
     const entries = Array.from(peerConnectionsRef.current.entries());
     await Promise.all(
       entries.map(async ([remoteUserId, pc]) => {
-        const needsRenegotiation = await syncTracksOnPeer(pc, true);
-        if (needsRenegotiation || pc.signalingState === 'stable') {
+        const sdpChanged = await syncTracksOnPeer(pc);
+        if (sdpChanged) {
           await sendOfferToPeer(remoteUserId, pc);
         }
       }),
@@ -329,12 +343,13 @@ export function useWebRTC({
     }
     pendingCandidatesRef.current.delete(remoteUserId);
     makingOfferRef.current.delete(remoteUserId);
+    pendingNegotiationRef.current.delete(remoteUserId);
     persistentRemoteStreamsRef.current.delete(remoteUserId);
     remoteStreamsRef.current.delete(remoteUserId);
   }, []);
 
   const getOrCreatePeerConnection = useCallback(
-    (remoteUserId: string, isInitiator: boolean): RTCPeerConnection => {
+    (remoteUserId: string): RTCPeerConnection => {
       const existing = peerConnectionsRef.current.get(remoteUserId);
       if (existing) {
         return existing;
@@ -343,21 +358,15 @@ export function useWebRTC({
       const pc = new RTCPeerConnection(ICE_CONFIG);
       peerConnectionsRef.current.set(remoteUserId, pc);
 
-      if (isInitiator) {
-        pc.addTransceiver('audio', { direction: 'sendrecv' });
-        pc.addTransceiver('video', { direction: 'sendrecv' });
-        void syncTracksOnPeer(pc, false);
-      }
-
       pc.onnegotiationneeded = () => {
-        if (!isInitiator && !findTransceiverByKind(pc, 'audio')) {
+        if (makingOfferRef.current.get(remoteUserId) || pc.signalingState !== 'stable') {
           return;
         }
         void sendOfferToPeer(remoteUserId, pc);
       };
 
       pc.onicecandidate = (event) => {
-        if (!event.candidate || !socket || !roomSlug) {
+        if (!event.candidate || !event.candidate.candidate || !socket || !roomSlug) {
           return;
         }
         const serializedCandidate = event.candidate.toJSON();
@@ -411,14 +420,7 @@ export function useWebRTC({
 
       return pc;
     },
-    [
-      socket,
-      roomSlug,
-      syncTracksOnPeer,
-      sendOfferToPeer,
-      rebuildRemoteStreamForUser,
-      rebuildRemotePeers,
-    ],
+    [socket, roomSlug, sendOfferToPeer, rebuildRemoteStreamForUser, rebuildRemotePeers],
   );
 
   const flushPendingCandidates = useCallback(
@@ -433,7 +435,7 @@ export function useWebRTC({
         try {
           await pc.addIceCandidate(candidate);
         } catch (error: unknown) {
-          console.error('[WebRTC] failed adding queued ICE candidate:', error);
+          console.error('[WebRTC]', 'failed adding queued ICE candidate:', error);
         }
       }
     },
@@ -454,9 +456,8 @@ export function useWebRTC({
         return;
       }
 
-      const isInitiator = currentUserId < payload.fromUserId;
-      const pc = getOrCreatePeerConnection(payload.fromUserId, isInitiator);
-      const polite = isInitiator;
+      const pc = getOrCreatePeerConnection(payload.fromUserId);
+      const polite = currentUserId < payload.fromUserId;
       const isMakingOffer = makingOfferRef.current.get(payload.fromUserId) ?? false;
       const offerCollision = isMakingOffer || pc.signalingState !== 'stable';
 
@@ -472,7 +473,6 @@ export function useWebRTC({
 
           await pc.setRemoteDescription(toBrowserSdp(payload.sdp));
           await flushPendingCandidates(payload.fromUserId, pc);
-          await syncTracksOnPeer(pc, false);
 
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
@@ -484,8 +484,17 @@ export function useWebRTC({
               sdp: toWireSdp(pc.localDescription),
             });
           }
+
+          const sdpChanged = await syncTracksOnPeer(pc);
+          if (sdpChanged || pendingNegotiationRef.current.has(payload.fromUserId)) {
+            await sendOfferToPeer(payload.fromUserId, pc);
+          }
         } catch (error: unknown) {
-          console.error('[WebRTC] error handling offer:', error);
+          console.error(
+            '[WebRTC]',
+            'error handling offer (setRemoteDescription/createAnswer):',
+            error,
+          );
         }
       })();
     };
@@ -508,8 +517,12 @@ export function useWebRTC({
         try {
           await pc.setRemoteDescription(toBrowserSdp(payload.sdp));
           await flushPendingCandidates(payload.fromUserId, pc);
+
+          if (pendingNegotiationRef.current.has(payload.fromUserId)) {
+            await sendOfferToPeer(payload.fromUserId, pc);
+          }
         } catch (error: unknown) {
-          console.error('[WebRTC] error handling answer:', error);
+          console.error('[WebRTC]', 'error handling answer (setRemoteDescription):', error);
         }
       })();
     };
@@ -519,12 +532,11 @@ export function useWebRTC({
       fromUserId: string;
       candidate: WebRtcIceCandidate;
     }): void => {
-      if (payload.roomSlug !== roomSlug) {
+      if (payload.roomSlug !== roomSlug || !payload.candidate.candidate) {
         return;
       }
 
-      const isInitiator = currentUserId < payload.fromUserId;
-      const pc = getOrCreatePeerConnection(payload.fromUserId, isInitiator);
+      const pc = getOrCreatePeerConnection(payload.fromUserId);
       const browserCandidate = toBrowserCandidate(payload.candidate);
 
       if (!pc.remoteDescription) {
@@ -535,7 +547,7 @@ export function useWebRTC({
       }
 
       void pc.addIceCandidate(browserCandidate).catch((error: unknown) => {
-        console.error('[WebRTC] error adding ICE candidate:', error);
+        console.error('[WebRTC]', 'error adding ICE candidate:', error);
       });
     };
 
@@ -577,6 +589,7 @@ export function useWebRTC({
     getOrCreatePeerConnection,
     flushPendingCandidates,
     syncTracksOnPeer,
+    sendOfferToPeer,
     rebuildRemotePeers,
   ]);
 
@@ -595,10 +608,14 @@ export function useWebRTC({
 
     for (const remoteId of remoteIds) {
       const hadConnection = peerConnectionsRef.current.has(remoteId);
-      const isInitiator = currentUserId < remoteId;
-      const pc = getOrCreatePeerConnection(remoteId, isInitiator);
-      if (!hadConnection && isInitiator) {
-        void sendOfferToPeer(remoteId, pc);
+      const pc = getOrCreatePeerConnection(remoteId);
+      if (!hadConnection) {
+        void (async () => {
+          const sdpChanged = await syncTracksOnPeer(pc);
+          if (sdpChanged) {
+            await sendOfferToPeer(remoteId, pc);
+          }
+        })();
       }
     }
 
@@ -612,6 +629,7 @@ export function useWebRTC({
     participants,
     getOrCreatePeerConnection,
     closePeerConnection,
+    syncTracksOnPeer,
     sendOfferToPeer,
     emitMediaState,
     rebuildRemotePeers,
@@ -773,7 +791,14 @@ export function useWebRTC({
 
     if (!nextMic && cameraStreamRef.current) {
       for (const track of cameraStreamRef.current.getAudioTracks()) {
-        track.enabled = false;
+        track.stop();
+        cameraStreamRef.current.removeTrack(track);
+      }
+      if (cameraStreamRef.current.getTracks().length === 0) {
+        cameraStreamRef.current = null;
+        setLocalCameraStream(null);
+      } else {
+        setLocalCameraStream(new MediaStream(cameraStreamRef.current.getTracks()));
       }
       micEnabledRef.current = false;
       setMicEnabled(false);

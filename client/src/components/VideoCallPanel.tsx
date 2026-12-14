@@ -18,12 +18,11 @@ function MediaElement({
   externalVideoRef,
 }: MediaElementProps) {
   const internalVideoRef = useRef<HTMLVideoElement | null>(null);
-  const trackSignature = stream
-    ? stream
-        .getTracks()
-        .map((track) => `${track.id}:${track.readyState}:${String(track.muted)}`)
-        .join('|')
-    : 'none';
+  const trackSignature =
+    stream
+      ?.getTracks()
+      .map((t) => `${t.id}:${t.readyState}:${String(t.muted)}`)
+      .join(',') ?? 'none';
 
   const attemptPlay = useCallback(
     async (videoEl: HTMLVideoElement): Promise<void> => {
