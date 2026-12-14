@@ -1,15 +1,23 @@
 import type { InterviewType, UserRole } from '@codesync/shared';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RemotePeerMedia } from '../hooks/useWebRTC';
 
 interface MediaElementProps {
   stream: MediaStream | null;
   muted: boolean;
   className: string;
+  onAutoplayBlockedChange?: (blocked: boolean) => void;
+  externalVideoRef?: { current: HTMLVideoElement | null };
 }
 
-function MediaElement({ stream, muted, className }: MediaElementProps) {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+function MediaElement({
+  stream,
+  muted,
+  className,
+  onAutoplayBlockedChange,
+  externalVideoRef,
+}: MediaElementProps) {
+  const internalVideoRef = useRef<HTMLVideoElement | null>(null);
   const trackSignature = stream
     ? stream
         .getTracks()
@@ -17,29 +25,51 @@ function MediaElement({ stream, muted, className }: MediaElementProps) {
         .join('|')
     : 'none';
 
+  const attemptPlay = useCallback(
+    async (videoEl: HTMLVideoElement): Promise<void> => {
+      if (!stream) {
+        return;
+      }
+
+      videoEl.muted = muted;
+      try {
+        await videoEl.play();
+        if (!muted) {
+          onAutoplayBlockedChange?.(false);
+        }
+      } catch {
+        if (!muted) {
+          videoEl.muted = true;
+          onAutoplayBlockedChange?.(true);
+          try {
+            await videoEl.play();
+          } catch {
+            // Video remains attached for explicit user gesture
+          }
+        }
+      }
+    },
+    [stream, muted, onAutoplayBlockedChange],
+  );
+
   useEffect(() => {
-    const videoEl = videoRef.current;
+    const videoEl = internalVideoRef.current;
     if (!videoEl) {
       return;
     }
 
-    const triggerPlayback = (): void => {
-      if (videoEl.srcObject !== stream) {
-        videoEl.srcObject = stream;
-      }
-      if (stream) {
-        void videoEl.play().catch(() => {});
-      }
-    };
+    if (videoEl.srcObject !== stream) {
+      videoEl.srcObject = stream;
+    }
 
-    triggerPlayback();
+    void attemptPlay(videoEl);
 
     if (!stream) {
       return;
     }
 
     const handleTrackChange = (): void => {
-      triggerPlayback();
+      void attemptPlay(videoEl);
     };
 
     stream.addEventListener('addtrack', handleTrackChange);
@@ -49,16 +79,21 @@ function MediaElement({ stream, muted, className }: MediaElementProps) {
       stream.removeEventListener('addtrack', handleTrackChange);
       stream.removeEventListener('removetrack', handleTrackChange);
     };
-  }, [stream, trackSignature]);
+  }, [stream, trackSignature, attemptPlay]);
 
   return (
     <video
-      ref={videoRef}
+      ref={(node) => {
+        internalVideoRef.current = node;
+        if (externalVideoRef) {
+          externalVideoRef.current = node;
+        }
+      }}
       autoPlay
       playsInline
       muted={muted}
       onLoadedMetadata={(event) => {
-        void event.currentTarget.play().catch(() => {});
+        void attemptPlay(event.currentTarget);
       }}
       className={className}
     />
@@ -86,11 +121,29 @@ function RemoteMediaTile({
   screenSharing,
   onExpand,
 }: MediaTileProps) {
+  const videoElRef = useRef<HTMLVideoElement | null>(null);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+
   const hasActiveVideoTrack =
     stream !== null &&
     stream.getVideoTracks().some((track) => track.readyState === 'live' && !track.muted);
   const showVideoSurface =
     stream !== null && (hasActiveVideoTrack || cameraEnabled || screenSharing);
+
+  function handleEnableSound(): void {
+    const videoEl = videoElRef.current;
+    if (!videoEl) {
+      return;
+    }
+
+    videoEl.muted = false;
+    void videoEl
+      .play()
+      .then(() => {
+        setAutoplayBlocked(false);
+      })
+      .catch(() => {});
+  }
 
   return (
     <div className="relative aspect-video overflow-hidden rounded-lg border border-slate-800 bg-slate-950">
@@ -98,6 +151,8 @@ function RemoteMediaTile({
         <MediaElement
           stream={stream}
           muted={muted}
+          externalVideoRef={videoElRef}
+          onAutoplayBlockedChange={setAutoplayBlocked}
           className={`h-full w-full object-cover ${showVideoSurface ? 'block' : 'hidden'}`}
         />
       )}
@@ -108,6 +163,18 @@ function RemoteMediaTile({
           <span className="text-[10px]">
             {cameraEnabled || screenSharing ? 'Conectando video...' : 'Cámara apagada'}
           </span>
+        </div>
+      )}
+
+      {!muted && autoplayBlocked && stream !== null && (
+        <div className="absolute inset-x-0 top-1.5 z-10 flex justify-center">
+          <button
+            type="button"
+            onClick={handleEnableSound}
+            className="rounded-md border border-amber-400/50 bg-slate-950/90 px-2.5 py-1 text-[10px] font-semibold text-amber-200 shadow hover:bg-slate-900"
+          >
+            Activar sonido
+          </button>
         </div>
       )}
 

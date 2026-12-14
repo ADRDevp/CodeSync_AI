@@ -74,7 +74,7 @@ function toBrowserSdp(desc: WebRtcSessionDescription): RTCSessionDescriptionInit
 
 function toWireCandidate(candidate: RTCIceCandidateInit): WebRtcIceCandidate {
   return {
-    ...(candidate.candidate !== undefined ? { candidate: candidate.candidate } : {}),
+    candidate: candidate.candidate ?? '',
     ...(candidate.sdpMid !== undefined ? { sdpMid: candidate.sdpMid } : {}),
     ...(candidate.sdpMLineIndex !== undefined ? { sdpMLineIndex: candidate.sdpMLineIndex } : {}),
     ...(candidate.usernameFragment !== undefined
@@ -139,7 +139,7 @@ export function useWebRTC({
 
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingCandidatesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
-  const remoteTracksRef = useRef<Map<string, Map<string, MediaStreamTrack>>>(new Map());
+  const persistentRemoteStreamsRef = useRef<Map<string, MediaStream>>(new Map());
   const remoteStreamsRef = useRef<Map<string, MediaStream>>(new Map());
   const remoteMediaStateRef = useRef<
     Map<string, { cameraEnabled: boolean; micEnabled: boolean; screenSharing: boolean }>
@@ -177,17 +177,16 @@ export function useWebRTC({
 
   const rebuildRemoteStreamForUser = useCallback(
     (remoteUserId: string) => {
-      const trackMap = remoteTracksRef.current.get(remoteUserId);
-      if (!trackMap) {
+      const persistentStream = persistentRemoteStreamsRef.current.get(remoteUserId);
+      if (!persistentStream) {
         remoteStreamsRef.current.delete(remoteUserId);
         rebuildRemotePeers();
         return;
       }
 
-      const liveTracks = Array.from(trackMap.values()).filter(
-        (track) => track.readyState === 'live',
-      );
-
+      const liveTracks = persistentStream
+        .getTracks()
+        .filter((track) => track.readyState === 'live');
       if (liveTracks.length === 0) {
         remoteStreamsRef.current.delete(remoteUserId);
       } else {
@@ -322,6 +321,7 @@ export function useWebRTC({
     if (pc) {
       pc.ontrack = null;
       pc.onicecandidate = null;
+      pc.oniceconnectionstatechange = null;
       pc.onnegotiationneeded = null;
       pc.onconnectionstatechange = null;
       pc.close();
@@ -329,7 +329,7 @@ export function useWebRTC({
     }
     pendingCandidatesRef.current.delete(remoteUserId);
     makingOfferRef.current.delete(remoteUserId);
-    remoteTracksRef.current.delete(remoteUserId);
+    persistentRemoteStreamsRef.current.delete(remoteUserId);
     remoteStreamsRef.current.delete(remoteUserId);
   }, []);
 
@@ -360,20 +360,32 @@ export function useWebRTC({
         if (!event.candidate || !socket || !roomSlug) {
           return;
         }
+        const serializedCandidate = event.candidate.toJSON();
         socket.emit('webrtc-ice-candidate', {
           roomSlug,
           targetUserId: remoteUserId,
-          candidate: toWireCandidate(event.candidate.toJSON()),
+          candidate: toWireCandidate(serializedCandidate),
         });
       };
 
+      pc.oniceconnectionstatechange = () => {
+        if (pc.iceConnectionState === 'failed') {
+          pc.restartIce();
+          if (pc.signalingState === 'stable') {
+            void sendOfferToPeer(remoteUserId, pc);
+          }
+        }
+      };
+
       pc.ontrack = (event) => {
-        const trackMap =
-          remoteTracksRef.current.get(remoteUserId) ?? new Map<string, MediaStreamTrack>();
-        remoteTracksRef.current.set(remoteUserId, trackMap);
+        const remoteStream =
+          persistentRemoteStreamsRef.current.get(remoteUserId) ?? new MediaStream();
+        persistentRemoteStreamsRef.current.set(remoteUserId, remoteStream);
 
         const track = event.track;
-        trackMap.set(track.id, track);
+        if (!remoteStream.getTracks().some((existingTrack) => existingTrack.id === track.id)) {
+          remoteStream.addTrack(track);
+        }
 
         track.onunmute = () => {
           rebuildRemoteStreamForUser(remoteUserId);
@@ -382,7 +394,7 @@ export function useWebRTC({
           rebuildRemoteStreamForUser(remoteUserId);
         };
         track.onended = () => {
-          trackMap.delete(track.id);
+          remoteStream.removeTrack(track);
           rebuildRemoteStreamForUser(remoteUserId);
         };
 
@@ -391,7 +403,7 @@ export function useWebRTC({
 
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-          remoteTracksRef.current.delete(remoteUserId);
+          persistentRemoteStreamsRef.current.delete(remoteUserId);
           remoteStreamsRef.current.delete(remoteUserId);
           rebuildRemotePeers();
         }
@@ -796,7 +808,6 @@ export function useWebRTC({
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({
         video: true,
-        audio: false,
       });
 
       const primaryVideoTrack = stream.getVideoTracks()[0];

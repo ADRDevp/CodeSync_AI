@@ -31,12 +31,12 @@ export type WebRtcSessionDescription = z.infer<typeof webrtcSessionDescriptionSc
 
 export const webrtcIceCandidateSchema = z
   .object({
-    candidate: z.string().optional(),
+    candidate: z.string(),
     sdpMid: z.string().nullable().optional(),
-    sdpMLineIndex: z.number().int().nonnegative().nullable().optional(),
+    sdpMLineIndex: z.number().nullable().optional(),
     usernameFragment: z.string().nullable().optional(),
   })
-  .strict();
+  .passthrough();
 
 export type WebRtcIceCandidate = z.infer<typeof webrtcIceCandidateSchema>;
 
