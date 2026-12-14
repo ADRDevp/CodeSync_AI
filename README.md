@@ -8,7 +8,7 @@
 [![Prisma](https://img.shields.io/badge/Prisma-6-2D3748?logo=prisma&logoColor=white)](https://www.prisma.io/)
 [![Gemini AI](https://img.shields.io/badge/AI-Gemini%20Structured%20Outputs-8E75B2)](https://ai.google.dev/)
 
-Plataforma de entrevistas técnicas colaborativas en tiempo real con edición libre de conflictos (**Yjs CRDT + Monaco Editor**), videollamada y pantalla compartida **WebRTC P2P**, protección **anti-pegado externo** con alertas de supervisión, chat en vivo sobre **Socket.io + Redis Pub/Sub**, persistencia en **PostgreSQL/Prisma** y evaluación técnica automatizada mediante **Google Gemini (`@google/genai`)** con **Structured Outputs**.
+Plataforma de entrevistas técnicas colaborativas en tiempo real con edición libre de conflictos (**Yjs CRDT + Monaco Editor**), videollamada y pantalla compartida **WebRTC P2P**, protección **anti-pegado externo** con alertas de supervisión, chat en vivo sobre **Socket.io + Redis Pub/Sub**, persistencia en **PostgreSQL/Prisma** y evaluación técnica automatizada mediante **Google Gemini (`@google/genai`)** con **Structured Outputs**. Solo disponible para **GOOGLE CHROME**.
 
 ## Live Demo & Video Walkthrough
 
