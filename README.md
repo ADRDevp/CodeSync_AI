@@ -23,7 +23,7 @@ Plataforma de entrevistas técnicas colaborativas en tiempo real con edición li
 ## Live Demo & Video Walkthrough
 
 - [🔗 Ver Demo en Vivo](https://code-sync-ai-eight.vercel.app/)
-- [🎥 Ver Video Demo](https://youtu.be/tu-video)
+- [🎥 Ver Video Demo](https://youtu.be/xd8IG2K6KOw)
 
 ---
 
