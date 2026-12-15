@@ -6,6 +6,7 @@ import {
 } from '@codesync/shared';
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { BrandLogo } from '../components/BrandLogo';
 import { useAuth } from '../context/useAuth';
 import { ApiClientError } from '../lib/api';
 
@@ -76,11 +77,9 @@ export function AuthPage({ mode }: AuthPageProps) {
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
       <section className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/90 p-8 shadow-2xl">
-        <div className="mb-6">
-          <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-400 border border-emerald-500/20">
-            CodeSync AI
-          </span>
-          <h1 className="mt-3 text-2xl font-bold tracking-tight text-white">
+        <div className="mb-6 flex flex-col items-center text-center">
+          <BrandLogo size="lg" showWordmark={false} />
+          <h1 className="mt-4 text-2xl font-bold tracking-tight text-white">
             {isRegister ? 'Crear cuenta' : 'Iniciar sesión'}
           </h1>
           <p className="mt-1 text-sm text-slate-400">

@@ -12,6 +12,7 @@ import Editor, { type OnMount } from '@monaco-editor/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { MonacoBinding } from 'y-monaco';
+import { BrandLogo } from '../components/BrandLogo';
 import { ChatPanel } from '../components/ChatPanel';
 import { EvaluationReportModal } from '../components/EvaluationReportModal';
 import { VideoCallPanel } from '../components/VideoCallPanel';
@@ -438,6 +439,13 @@ export function RoomPage() {
     <div className="flex h-screen flex-col bg-slate-950 text-slate-100">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-5 py-3">
         <div className="flex items-center gap-3">
+          <Link
+            to="/dashboard"
+            aria-label="CodeSync AI Dashboard"
+            className="flex items-center transition hover:opacity-90"
+          >
+            <BrandLogo size="sm" showWordmark={false} />
+          </Link>
           <Link
             to="/dashboard"
             className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"

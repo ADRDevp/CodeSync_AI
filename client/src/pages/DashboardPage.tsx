@@ -12,6 +12,7 @@ import {
 } from '@codesync/shared';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { BrandLogo } from '../components/BrandLogo';
 import { useAuth } from '../context/useAuth';
 import { ApiClientError, createRoomApi, listRoomsApi } from '../lib/api';
 
@@ -91,7 +92,9 @@ export function DashboardPage() {
       <header className="border-b border-slate-800 bg-slate-900/70 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
           <div className="flex items-center gap-3">
-            <span className="text-lg font-bold tracking-tight text-white">CodeSync AI</span>
+            <Link to="/dashboard" className="focus:outline-none">
+              <BrandLogo size="md" />
+            </Link>
             <span className="rounded-md border border-slate-700 bg-slate-800 px-2 py-0.5 text-xs font-mono text-emerald-400">
               {user?.role}
             </span>
