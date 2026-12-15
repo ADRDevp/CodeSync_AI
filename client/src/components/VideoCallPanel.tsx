@@ -1,109 +1,168 @@
 import type { InterviewType, UserRole } from '@codesync/shared';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { RemotePeerMedia } from '../hooks/useWebRTC';
 
-interface MediaElementProps {
+const P2P_STATE_STYLES: Record<RTCPeerConnectionState, { label: string; dotClass: string }> = {
+  new: { label: 'P2P: new', dotClass: 'bg-slate-400' },
+  connecting: { label: 'P2P: connecting', dotClass: 'bg-amber-400 animate-pulse' },
+  connected: { label: 'P2P: connected', dotClass: 'bg-emerald-400' },
+  disconnected: { label: 'P2P: disconnected', dotClass: 'bg-amber-500' },
+  failed: { label: 'P2P: failed', dotClass: 'bg-rose-500' },
+  closed: { label: 'P2P: closed', dotClass: 'bg-slate-600' },
+};
+
+interface VideoSurfaceProps {
   stream: MediaStream | null;
-  muted: boolean;
+  streamVersion: number;
   className: string;
-  onAutoplayBlockedChange?: (blocked: boolean) => void;
-  externalVideoRef?: { current: HTMLVideoElement | null };
 }
 
-function MediaElement({
-  stream,
-  muted,
-  className,
-  onAutoplayBlockedChange,
-  externalVideoRef,
-}: MediaElementProps) {
-  const internalVideoRef = useRef<HTMLVideoElement | null>(null);
-  const trackSignature =
+/**
+ * Always-muted video element dedicated exclusively to video tracks so Firefox
+ * never freezes video frames due to audio autoplay restrictions.
+ */
+function VideoSurface({ stream, streamVersion, className }: VideoSurfaceProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const videoSignature =
     stream
-      ?.getTracks()
+      ?.getVideoTracks()
       .map((t) => `${t.id}:${t.readyState}:${String(t.muted)}`)
       .join(',') ?? 'none';
 
-  const attemptPlay = useCallback(
-    async (videoEl: HTMLVideoElement): Promise<void> => {
-      if (!stream) {
-        return;
-      }
-
-      videoEl.muted = muted;
-      try {
-        await videoEl.play();
-        if (!muted) {
-          onAutoplayBlockedChange?.(false);
-        }
-      } catch {
-        if (!muted) {
-          videoEl.muted = true;
-          onAutoplayBlockedChange?.(true);
-          try {
-            await videoEl.play();
-          } catch {
-            // Video remains attached for explicit user gesture
-          }
-        }
-      }
-    },
-    [stream, muted, onAutoplayBlockedChange],
-  );
-
   useEffect(() => {
-    const videoEl = internalVideoRef.current;
+    const videoEl = videoRef.current;
     if (!videoEl) {
       return;
     }
 
-    if (videoEl.srcObject !== stream) {
-      videoEl.srcObject = stream;
-    }
+    const attachVideoTracks = (): void => {
+      const liveVideoTracks =
+        stream?.getVideoTracks().filter((track) => track.readyState === 'live') ?? [];
 
-    void attemptPlay(videoEl);
+      videoEl.srcObject = null;
+      if (liveVideoTracks.length === 0) {
+        return;
+      }
+
+      videoEl.srcObject = new MediaStream(liveVideoTracks);
+      videoEl.muted = true;
+      void videoEl.play().catch(() => {});
+    };
+
+    attachVideoTracks();
 
     if (!stream) {
       return;
     }
 
-    const handleTrackChange = (): void => {
-      void attemptPlay(videoEl);
+    const handleTrackMutation = (): void => {
+      attachVideoTracks();
     };
 
-    stream.addEventListener('addtrack', handleTrackChange);
-    stream.addEventListener('removetrack', handleTrackChange);
+    stream.addEventListener('addtrack', handleTrackMutation);
+    stream.addEventListener('removetrack', handleTrackMutation);
 
     return () => {
-      stream.removeEventListener('addtrack', handleTrackChange);
-      stream.removeEventListener('removetrack', handleTrackChange);
+      stream.removeEventListener('addtrack', handleTrackMutation);
+      stream.removeEventListener('removetrack', handleTrackMutation);
+      videoEl.srcObject = null;
     };
-  }, [stream, trackSignature, attemptPlay]);
+  }, [stream, streamVersion, videoSignature]);
 
   return (
     <video
-      ref={(node) => {
-        internalVideoRef.current = node;
-        if (externalVideoRef) {
-          externalVideoRef.current = node;
-        }
-      }}
+      ref={videoRef}
       autoPlay
       playsInline
-      muted={muted}
+      muted
       onLoadedMetadata={(event) => {
-        void attemptPlay(event.currentTarget);
+        void event.currentTarget.play().catch(() => {});
       }}
       className={className}
     />
   );
 }
 
+interface RemoteAudioElementProps {
+  stream: MediaStream | null;
+  streamVersion: number;
+  audioRef: { current: HTMLAudioElement | null };
+  onAudioBlockedChange: (blocked: boolean) => void;
+}
+
+/**
+ * Dedicated audio element for remote peer voice so audio playback is decoupled
+ * from video rendering and safely handles Firefox NotAllowedError autoplay policy.
+ */
+function RemoteAudioElement({
+  stream,
+  streamVersion,
+  audioRef,
+  onAudioBlockedChange,
+}: RemoteAudioElementProps) {
+  const audioSignature =
+    stream
+      ?.getAudioTracks()
+      .map((t) => `${t.id}:${t.readyState}:${String(t.muted)}`)
+      .join(',') ?? 'none';
+
+  useEffect(() => {
+    const audioEl = audioRef.current;
+    if (!audioEl) {
+      return;
+    }
+
+    const attachAudioTracks = (): void => {
+      const liveAudioTracks =
+        stream?.getAudioTracks().filter((track) => track.readyState === 'live') ?? [];
+
+      audioEl.srcObject = null;
+      if (liveAudioTracks.length === 0) {
+        onAudioBlockedChange(false);
+        return;
+      }
+
+      audioEl.srcObject = new MediaStream(liveAudioTracks);
+      audioEl.muted = false;
+      void audioEl
+        .play()
+        .then(() => {
+          onAudioBlockedChange(false);
+        })
+        .catch(() => {
+          onAudioBlockedChange(true);
+        });
+    };
+
+    attachAudioTracks();
+
+    if (!stream) {
+      return;
+    }
+
+    const handleTrackMutation = (): void => {
+      attachAudioTracks();
+    };
+
+    stream.addEventListener('addtrack', handleTrackMutation);
+    stream.addEventListener('removetrack', handleTrackMutation);
+
+    return () => {
+      stream.removeEventListener('addtrack', handleTrackMutation);
+      stream.removeEventListener('removetrack', handleTrackMutation);
+      audioEl.srcObject = null;
+    };
+  }, [stream, streamVersion, audioSignature, audioRef, onAudioBlockedChange]);
+
+  return <audio ref={audioRef} autoPlay playsInline className="hidden" />;
+}
+
 interface MediaTileProps {
   stream: MediaStream | null;
+  streamVersion: number;
   label: string;
   roleLabel: string;
-  muted: boolean;
+  isLocal: boolean;
   cameraEnabled: boolean;
   micEnabled: boolean;
   screenSharing: boolean;
@@ -112,47 +171,56 @@ interface MediaTileProps {
 
 function RemoteMediaTile({
   stream,
+  streamVersion,
   label,
   roleLabel,
-  muted,
+  isLocal,
   cameraEnabled,
   micEnabled,
   screenSharing,
   onExpand,
 }: MediaTileProps) {
-  const videoElRef = useRef<HTMLVideoElement | null>(null);
-  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const [audioBlocked, setAudioBlocked] = useState(false);
 
-  const hasActiveVideoTrack =
+  const hasLiveVideoTrack =
     stream !== null &&
     stream.getVideoTracks().some((track) => track.readyState === 'live' && !track.muted);
-  const showVideoSurface =
-    stream !== null && (hasActiveVideoTrack || cameraEnabled || screenSharing);
+  const hasLiveAudioTrack =
+    stream !== null && stream.getAudioTracks().some((track) => track.readyState === 'live');
+  const showVideoSurface = stream !== null && (hasLiveVideoTrack || cameraEnabled || screenSharing);
 
-  function handleEnableSound(): void {
-    const videoEl = videoElRef.current;
-    if (!videoEl) {
+  function handleActivateAudio(): void {
+    const audioEl = audioElRef.current;
+    if (!audioEl) {
       return;
     }
 
-    videoEl.muted = false;
-    void videoEl
+    audioEl.muted = false;
+    void audioEl
       .play()
       .then(() => {
-        setAutoplayBlocked(false);
+        setAudioBlocked(false);
       })
       .catch(() => {});
   }
 
   return (
     <div className="relative aspect-video overflow-hidden rounded-lg border border-slate-800 bg-slate-950">
-      {stream !== null && (
-        <MediaElement
+      {stream !== null && showVideoSurface && (
+        <VideoSurface
           stream={stream}
-          muted={muted}
-          externalVideoRef={videoElRef}
-          onAutoplayBlockedChange={setAutoplayBlocked}
-          className={`h-full w-full object-cover ${showVideoSurface ? 'block' : 'hidden'}`}
+          streamVersion={streamVersion}
+          className="h-full w-full object-cover"
+        />
+      )}
+
+      {!isLocal && stream !== null && hasLiveAudioTrack && (
+        <RemoteAudioElement
+          stream={stream}
+          streamVersion={streamVersion}
+          audioRef={audioElRef}
+          onAudioBlockedChange={setAudioBlocked}
         />
       )}
 
@@ -165,14 +233,14 @@ function RemoteMediaTile({
         </div>
       )}
 
-      {!muted && autoplayBlocked && stream !== null && (
+      {!isLocal && audioBlocked && hasLiveAudioTrack && (
         <div className="absolute inset-x-0 top-1.5 z-10 flex justify-center">
           <button
             type="button"
-            onClick={handleEnableSound}
+            onClick={handleActivateAudio}
             className="rounded-md border border-amber-400/50 bg-slate-950/90 px-2.5 py-1 text-[10px] font-semibold text-amber-200 shadow hover:bg-slate-900"
           >
-            Activar sonido
+            Activar audio
           </button>
         </div>
       )}
@@ -217,6 +285,7 @@ interface VideoCallPanelProps {
   localCameraStream: MediaStream | null;
   localScreenStream: MediaStream | null;
   remotePeers: RemotePeerMedia[];
+  p2pConnectionState: RTCPeerConnectionState;
   cameraEnabled: boolean;
   micEnabled: boolean;
   screenSharing: boolean;
@@ -224,7 +293,7 @@ interface VideoCallPanelProps {
   onClearMediaError: () => void;
   onToggleCamera: () => Promise<void>;
   onToggleMic: () => Promise<void>;
-  onToggleScreenShare: () => Promise<void>;
+  onToggleScreenShare: () => void;
 }
 
 export function VideoCallPanel({
@@ -235,6 +304,7 @@ export function VideoCallPanel({
   localCameraStream,
   localScreenStream,
   remotePeers,
+  p2pConnectionState,
   cameraEnabled,
   micEnabled,
   screenSharing,
@@ -244,25 +314,51 @@ export function VideoCallPanel({
   onToggleMic,
   onToggleScreenShare,
 }: VideoCallPanelProps) {
-  const [expandedPeer, setExpandedPeer] = useState<{
-    label: string;
-    stream: MediaStream;
-    isLocal: boolean;
-  } | null>(null);
+  const [expandedTarget, setExpandedTarget] = useState<
+    { kind: 'local' } | { kind: 'remote'; userId: string } | null
+  >(null);
 
   const localPreviewStream = localScreenStream ?? localCameraStream;
+  const expandedPeer =
+    expandedTarget?.kind === 'local' && localScreenStream
+      ? {
+          label: `${currentUserEmail} (Tu pantalla)`,
+          stream: localScreenStream,
+          streamVersion: 2,
+        }
+      : expandedTarget?.kind === 'remote'
+        ? (() => {
+            const found = remotePeers.find((peer) => peer.userId === expandedTarget.userId);
+            if (!found?.stream) {
+              return null;
+            }
+            return {
+              label: `${found.email}${found.screenSharing ? ' (Pantalla)' : ''}`,
+              stream: found.stream,
+              streamVersion: found.streamVersion,
+            };
+          })()
+        : null;
   const needsProctoredScreenPrompt =
     interviewType === 'PROCTORED_SCREEN' &&
     currentUserRole === 'CANDIDATE' &&
     !screenSharing &&
     !isFinished;
 
+  const p2pBadge = P2P_STATE_STYLES[p2pConnectionState];
+
   return (
     <div className="border-b border-slate-800 bg-slate-950/50 p-3 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
-          {interviewType === 'PROCTORED_SCREEN' ? 'Video & Supervisión' : 'Videollamada WebRTC'}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+            {interviewType === 'PROCTORED_SCREEN' ? 'Video & Supervisión' : 'Videollamada WebRTC'}
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-full border border-slate-800 bg-slate-900 px-2 py-0.5 text-[10px] font-mono text-slate-300">
+            <span className={`h-1.5 w-1.5 rounded-full ${p2pBadge.dotClass}`} />
+            {p2pBadge.label}
+          </span>
+        </div>
 
         <div className="flex items-center gap-1.5">
           <button
@@ -292,7 +388,7 @@ export function VideoCallPanel({
           <button
             type="button"
             disabled={isFinished}
-            onClick={() => void onToggleScreenShare()}
+            onClick={onToggleScreenShare}
             className={`rounded-md px-2 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
               screenSharing
                 ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
@@ -309,7 +405,7 @@ export function VideoCallPanel({
           <span>Esta entrevista requiere compartir tu pantalla.</span>
           <button
             type="button"
-            onClick={() => void onToggleScreenShare()}
+            onClick={onToggleScreenShare}
             className="rounded bg-amber-500 px-2 py-0.5 text-[10px] font-semibold text-slate-950 hover:bg-amber-400 shrink-0"
           >
             Compartir ahora
@@ -333,20 +429,16 @@ export function VideoCallPanel({
       <div className="grid grid-cols-2 gap-2">
         <RemoteMediaTile
           stream={localPreviewStream}
+          streamVersion={localScreenStream ? 2 : localCameraStream ? 1 : 0}
           label={currentUserEmail}
           roleLabel="Tú"
-          muted
+          isLocal
           cameraEnabled={cameraEnabled}
           micEnabled={micEnabled}
           screenSharing={screenSharing}
           {...(localScreenStream
             ? {
-                onExpand: () =>
-                  setExpandedPeer({
-                    label: `${currentUserEmail} (Tu pantalla)`,
-                    stream: localScreenStream,
-                    isLocal: true,
-                  }),
+                onExpand: () => setExpandedTarget({ kind: 'local' }),
               }
             : {})}
         />
@@ -355,20 +447,16 @@ export function VideoCallPanel({
           <RemoteMediaTile
             key={peer.userId}
             stream={peer.stream}
+            streamVersion={peer.streamVersion}
             label={peer.email}
             roleLabel={peer.role === 'INTERVIEWER' ? 'INT' : 'CAN'}
-            muted={false}
+            isLocal={false}
             cameraEnabled={peer.cameraEnabled}
             micEnabled={peer.micEnabled}
             screenSharing={peer.screenSharing}
             {...(peer.stream
               ? {
-                  onExpand: () =>
-                    setExpandedPeer({
-                      label: `${peer.email}${peer.screenSharing ? ' (Pantalla)' : ''}`,
-                      stream: peer.stream as MediaStream,
-                      isLocal: false,
-                    }),
+                  onExpand: () => setExpandedTarget({ kind: 'remote', userId: peer.userId }),
                 }
               : {})}
           />
@@ -380,7 +468,7 @@ export function VideoCallPanel({
           role="dialog"
           aria-modal="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-6 backdrop-blur-sm"
-          onClick={() => setExpandedPeer(null)}
+          onClick={() => setExpandedTarget(null)}
         >
           <div
             className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl"
@@ -390,16 +478,16 @@ export function VideoCallPanel({
               <span className="text-sm font-semibold text-white">{expandedPeer.label}</span>
               <button
                 type="button"
-                onClick={() => setExpandedPeer(null)}
+                onClick={() => setExpandedTarget(null)}
                 className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700"
               >
                 Cerrar vista
               </button>
             </div>
             <div className="bg-black flex-1 overflow-hidden flex items-center justify-center">
-              <MediaElement
+              <VideoSurface
                 stream={expandedPeer.stream}
-                muted={expandedPeer.isLocal}
+                streamVersion={expandedPeer.streamVersion}
                 className="max-h-[80vh] w-full object-contain"
               />
             </div>

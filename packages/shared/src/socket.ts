@@ -25,7 +25,7 @@ export const webrtcSessionDescriptionSchema = z
     type: z.enum(['offer', 'answer', 'pranswer', 'rollback']),
     sdp: z.string().optional(),
   })
-  .strict();
+  .passthrough();
 
 export type WebRtcSessionDescription = z.infer<typeof webrtcSessionDescriptionSchema>;
 
@@ -69,28 +69,28 @@ export type ChatMessagePayload = z.infer<typeof chatMessagePayloadSchema>;
 export const webrtcOfferPayloadSchema = z
   .object({
     roomSlug: roomSlugParamSchema.shape.slug,
-    targetUserId: z.uuid(),
+    targetUserId: z.uuid().optional(),
     sdp: webrtcSessionDescriptionSchema,
   })
-  .strict();
+  .passthrough();
 export type WebRtcOfferPayload = z.infer<typeof webrtcOfferPayloadSchema>;
 
 export const webrtcAnswerPayloadSchema = z
   .object({
     roomSlug: roomSlugParamSchema.shape.slug,
-    targetUserId: z.uuid(),
+    targetUserId: z.uuid().optional(),
     sdp: webrtcSessionDescriptionSchema,
   })
-  .strict();
+  .passthrough();
 export type WebRtcAnswerPayload = z.infer<typeof webrtcAnswerPayloadSchema>;
 
 export const webrtcIceCandidatePayloadSchema = z
   .object({
     roomSlug: roomSlugParamSchema.shape.slug,
-    targetUserId: z.uuid(),
+    targetUserId: z.uuid().optional(),
     candidate: webrtcIceCandidateSchema,
   })
-  .strict();
+  .passthrough();
 export type WebRtcIceCandidatePayload = z.infer<typeof webrtcIceCandidatePayloadSchema>;
 
 export const mediaStateChangePayloadSchema = z

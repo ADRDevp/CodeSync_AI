@@ -357,6 +357,7 @@ export function initSocketServer(
     socket.on('webrtc-offer', (rawPayload) => {
       const parsed = webrtcOfferPayloadSchema.safeParse(rawPayload);
       if (!parsed.success) {
+        console.warn('[Socket:webrtc-offer] Invalid payload:', parsed.error.issues);
         socket.emit('socket-error', {
           code: 'INVALID_WEBRTC_OFFER',
           message: 'Invalid WebRTC offer payload',
@@ -369,22 +370,29 @@ export function initSocketServer(
         return;
       }
 
-      const targetSockets = yjsRoomManager.getSocketIdsForUserInRoom(roomSlug, targetUserId);
-      for (const targetSocketId of targetSockets) {
-        if (targetSocketId !== socket.id) {
-          io.to(targetSocketId).emit('webrtc-offer', {
-            roomSlug,
-            targetUserId,
-            sdp,
-            fromUserId: presence.id,
-          });
+      const relayedPayload = {
+        roomSlug,
+        ...(targetUserId !== undefined ? { targetUserId } : {}),
+        sdp,
+        fromUserId: presence.id,
+      };
+
+      if (targetUserId !== undefined) {
+        const targetSockets = yjsRoomManager.getSocketIdsForUserInRoom(roomSlug, targetUserId);
+        for (const targetSocketId of targetSockets) {
+          if (targetSocketId !== socket.id) {
+            io.to(targetSocketId).emit('webrtc-offer', relayedPayload);
+          }
         }
+      } else {
+        socket.to(roomSlug).emit('webrtc-offer', relayedPayload);
       }
     });
 
     socket.on('webrtc-answer', (rawPayload) => {
       const parsed = webrtcAnswerPayloadSchema.safeParse(rawPayload);
       if (!parsed.success) {
+        console.warn('[Socket:webrtc-answer] Invalid payload:', parsed.error.issues);
         socket.emit('socket-error', {
           code: 'INVALID_WEBRTC_ANSWER',
           message: 'Invalid WebRTC answer payload',
@@ -397,22 +405,29 @@ export function initSocketServer(
         return;
       }
 
-      const targetSockets = yjsRoomManager.getSocketIdsForUserInRoom(roomSlug, targetUserId);
-      for (const targetSocketId of targetSockets) {
-        if (targetSocketId !== socket.id) {
-          io.to(targetSocketId).emit('webrtc-answer', {
-            roomSlug,
-            targetUserId,
-            sdp,
-            fromUserId: presence.id,
-          });
+      const relayedPayload = {
+        roomSlug,
+        ...(targetUserId !== undefined ? { targetUserId } : {}),
+        sdp,
+        fromUserId: presence.id,
+      };
+
+      if (targetUserId !== undefined) {
+        const targetSockets = yjsRoomManager.getSocketIdsForUserInRoom(roomSlug, targetUserId);
+        for (const targetSocketId of targetSockets) {
+          if (targetSocketId !== socket.id) {
+            io.to(targetSocketId).emit('webrtc-answer', relayedPayload);
+          }
         }
+      } else {
+        socket.to(roomSlug).emit('webrtc-answer', relayedPayload);
       }
     });
 
     socket.on('webrtc-ice-candidate', (rawPayload) => {
       const parsed = webrtcIceCandidatePayloadSchema.safeParse(rawPayload);
       if (!parsed.success) {
+        console.warn('[Socket:webrtc-ice-candidate] Invalid payload:', parsed.error.issues);
         return;
       }
 
@@ -421,22 +436,29 @@ export function initSocketServer(
         return;
       }
 
-      const targetSockets = yjsRoomManager.getSocketIdsForUserInRoom(roomSlug, targetUserId);
-      for (const targetSocketId of targetSockets) {
-        if (targetSocketId !== socket.id) {
-          io.to(targetSocketId).emit('webrtc-ice-candidate', {
-            roomSlug,
-            targetUserId,
-            candidate,
-            fromUserId: presence.id,
-          });
+      const relayedPayload = {
+        roomSlug,
+        ...(targetUserId !== undefined ? { targetUserId } : {}),
+        candidate,
+        fromUserId: presence.id,
+      };
+
+      if (targetUserId !== undefined) {
+        const targetSockets = yjsRoomManager.getSocketIdsForUserInRoom(roomSlug, targetUserId);
+        for (const targetSocketId of targetSockets) {
+          if (targetSocketId !== socket.id) {
+            io.to(targetSocketId).emit('webrtc-ice-candidate', relayedPayload);
+          }
         }
+      } else {
+        socket.to(roomSlug).emit('webrtc-ice-candidate', relayedPayload);
       }
     });
 
     socket.on('media-state-change', (rawPayload) => {
       const parsed = mediaStateChangePayloadSchema.safeParse(rawPayload);
       if (!parsed.success) {
+        console.warn('[Socket:media-state-change] Invalid payload:', parsed.error.issues);
         return;
       }
 
@@ -457,6 +479,7 @@ export function initSocketServer(
     socket.on('proctor-alert', (rawPayload) => {
       const parsed = proctorAlertPayloadSchema.safeParse(rawPayload);
       if (!parsed.success) {
+        console.warn('[Socket:proctor-alert] Invalid payload:', parsed.error.issues);
         return;
       }
 

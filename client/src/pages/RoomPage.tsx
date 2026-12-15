@@ -120,6 +120,7 @@ export function RoomPage() {
     localCameraStream,
     localScreenStream,
     remotePeers,
+    p2pConnectionState,
     cameraEnabled,
     micEnabled,
     screenSharing,
@@ -552,6 +553,7 @@ export function RoomPage() {
                 localCameraStream={localCameraStream}
                 localScreenStream={localScreenStream}
                 remotePeers={remotePeers}
+                p2pConnectionState={p2pConnectionState}
                 cameraEnabled={cameraEnabled}
                 micEnabled={micEnabled}
                 screenSharing={screenSharing}
