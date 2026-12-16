@@ -1,5 +1,52 @@
 @import 'tailwindcss';
 
+@layer base {
+  html {
+    color-scheme: dark;
+    -webkit-tap-highlight-color: rgba(16, 185, 129, 0.2);
+  }
+
+  @media (pointer: fine) {
+    html {
+      overscroll-behavior: none;
+    }
+  }
+
+  a,
+  button,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    scroll-margin-top: 5rem;
+  }
+
+  select,
+  select option {
+    background-color: #020617;
+    color: #f8fafc;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
 .yRemoteSelection {
   opacity: 0.25;
 }

@@ -6,9 +6,11 @@ export function ProtectedRoute() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-200 flex items-center justify-center">
-        <div className="text-sm text-slate-400">Verificando sesión...</div>
-      </div>
+      <main className="min-h-screen bg-slate-950 text-slate-200 flex items-center justify-center">
+        <p role="status" aria-live="polite" className="text-sm text-slate-400">
+          Verificando sesión…
+        </p>
+      </main>
     );
   }
 

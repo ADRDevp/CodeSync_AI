@@ -68,6 +68,7 @@ export function RoomPage() {
   const [room, setRoom] = useState<RoomDetailDTO | null>(null);
   const [evaluation, setEvaluation] = useState<AiEvaluationDTO | null>(null);
   const [isReportOpen, setIsReportOpen] = useState(false);
+  const [isConfirmFinishOpen, setIsConfirmFinishOpen] = useState(false);
   const [language, setLanguage] = useState<SupportedLanguage>(DEFAULT_LANGUAGE);
   const [isLoading, setIsLoading] = useState(true);
   const [isEvaluating, setIsEvaluating] = useState(false);
@@ -80,6 +81,8 @@ export function RoomPage() {
   const seededInitialRef = useRef(false);
   const lastInternalCopyRef = useRef<string | null>(null);
   const pasteWarningTimerRef = useRef<number | null>(null);
+  const copySlugTimerRef = useRef<number | null>(null);
+  const confirmCancelBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const handleRemoteLanguageChange = useCallback((nextLanguage: SupportedLanguage) => {
     setLanguage(nextLanguage);
@@ -365,6 +368,36 @@ export function RoomPage() {
     emitLanguageChange(nextLanguage);
   }
 
+  useEffect(() => {
+    return () => {
+      if (copySlugTimerRef.current !== null) {
+        window.clearTimeout(copySlugTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isConfirmFinishOpen) {
+      return;
+    }
+
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    confirmCancelBtnRef.current?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        setIsConfirmFinishOpen(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      previouslyFocused?.focus();
+    };
+  }, [isConfirmFinishOpen]);
+
   async function handleCopySlug(): Promise<void> {
     if (!room) {
       return;
@@ -372,7 +405,13 @@ export function RoomPage() {
     try {
       await navigator.clipboard.writeText(room.slug);
       setCopiedSlug(true);
-      window.setTimeout(() => setCopiedSlug(false), 1800);
+      if (copySlugTimerRef.current !== null) {
+        window.clearTimeout(copySlugTimerRef.current);
+      }
+      copySlugTimerRef.current = window.setTimeout(() => {
+        setCopiedSlug(false);
+        copySlugTimerRef.current = null;
+      }, 1800);
     } catch {
       setCopiedSlug(false);
     }
@@ -408,9 +447,11 @@ export function RoomPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-200 flex items-center justify-center">
-        <p className="text-sm text-slate-400">Cargando sala colaborativa...</p>
-      </div>
+      <main className="min-h-screen bg-slate-950 text-slate-200 flex items-center justify-center">
+        <p role="status" aria-live="polite" className="text-sm text-slate-400">
+          Cargando sala colaborativa…
+        </p>
+      </main>
     );
   }
 
@@ -418,11 +459,11 @@ export function RoomPage() {
     return (
       <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
         <section className="max-w-md w-full rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center space-y-4">
-          <h1 className="text-xl font-bold text-white">Sala no disponible</h1>
+          <h1 className="text-xl font-bold text-white text-balance">Sala no disponible</h1>
           <p className="text-sm text-rose-300">{errorMessage ?? 'La sala solicitada no existe.'}</p>
           <Link
             to="/dashboard"
-            className="inline-block rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
+            className="inline-block rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
           >
             Volver al Dashboard
           </Link>
@@ -437,35 +478,50 @@ export function RoomPage() {
 
   return (
     <div className="flex h-screen flex-col bg-slate-950 text-slate-100">
+      <a
+        href="#main-editor"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-emerald-500 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-slate-950 focus:outline-none focus:ring-2 focus:ring-white"
+      >
+        Saltar al editor principal
+      </a>
+
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-5 py-3">
-        <div className="flex items-center gap-3">
+        <h1 className="sr-only">Sala colaborativa {room.slug}</h1>
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           <Link
             to="/dashboard"
             aria-label="CodeSync AI Dashboard"
-            className="flex items-center transition hover:opacity-90"
+            className="flex items-center rounded-lg transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
           >
             <BrandLogo size="sm" showWordmark={false} />
           </Link>
           <Link
             to="/dashboard"
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
           >
-            ← Dashboard
+            <span aria-hidden="true">←</span> Dashboard
           </Link>
           <div className="flex items-center gap-2">
             <span className="text-xs uppercase tracking-wider text-slate-400">Sala</span>
-            <span className="rounded bg-slate-800 px-2.5 py-1 font-mono text-sm font-semibold text-white">
+            <span
+              translate="no"
+              className="rounded bg-slate-800 px-2.5 py-1 font-mono text-sm font-semibold text-white"
+            >
               {room.slug}
             </span>
             <button
               type="button"
               onClick={() => void handleCopySlug()}
-              className="rounded border border-slate-700 px-2 py-1 text-xs text-slate-300 hover:bg-slate-800"
+              aria-label={
+                copiedSlug ? 'Código de sala copiado' : `Copiar código de sala ${room.slug}`
+              }
+              className="rounded border border-slate-700 px-2 py-1 text-xs text-slate-300 transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
             >
-              {copiedSlug ? 'Copiado' : 'Copiar'}
+              <span aria-live="polite">{copiedSlug ? 'Copiado' : 'Copiar'}</span>
             </button>
           </div>
           <span
+            translate="no"
             className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
               roomIsFinished
                 ? 'border border-amber-500/30 bg-amber-500/15 text-amber-300'
@@ -485,10 +541,11 @@ export function RoomPage() {
           </label>
           <select
             id="room-language"
+            name="language"
             value={language}
             disabled={roomIsFinished}
             onChange={(event) => handleLanguageChange(event.target.value as SupportedLanguage)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-white focus:border-emerald-500 focus:outline-none disabled:opacity-60"
+            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-white transition-colors focus-visible:border-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:opacity-60"
           >
             {SUPPORTED_LANGUAGES.map((lang) => (
               <option key={lang} value={lang}>
@@ -500,12 +557,16 @@ export function RoomPage() {
       </header>
 
       {pasteWarning && (
-        <div className="border-b border-amber-500/40 bg-amber-950/80 px-5 py-2 text-xs text-amber-200 flex items-center justify-between">
+        <div
+          role="alert"
+          aria-live="polite"
+          className="border-b border-amber-500/40 bg-amber-950/80 px-5 py-2 text-xs text-amber-200 flex items-center justify-between gap-3"
+        >
           <span>{pasteWarning}</span>
           <button
             type="button"
             onClick={() => setPasteWarning(null)}
-            className="text-amber-300 hover:text-white"
+            className="rounded px-1.5 py-0.5 text-amber-300 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 shrink-0"
           >
             Cerrar
           </button>
@@ -513,20 +574,27 @@ export function RoomPage() {
       )}
 
       {errorMessage && (
-        <div className="border-b border-rose-500/40 bg-rose-950/70 px-5 py-2 text-xs text-rose-200 flex items-center justify-between">
+        <div
+          role="alert"
+          aria-live="polite"
+          className="border-b border-rose-500/40 bg-rose-950/70 px-5 py-2 text-xs text-rose-200 flex items-center justify-between gap-3"
+        >
           <span>{errorMessage}</span>
           <button
             type="button"
             onClick={() => setErrorMessage(null)}
-            className="text-rose-300 hover:text-white"
+            className="rounded px-1.5 py-0.5 text-rose-300 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 shrink-0"
           >
             Cerrar
           </button>
         </div>
       )}
 
-      <div className="flex flex-1 flex-col overflow-hidden lg:flex-row">
-        <section className="h-[55vh] w-full border-b border-slate-800 lg:h-full lg:w-[70%] lg:border-b-0 lg:border-r">
+      <main id="main-editor" className="flex flex-1 flex-col overflow-hidden lg:flex-row">
+        <section
+          aria-label="Editor de código colaborativo"
+          className="h-[55vh] w-full border-b border-slate-800 lg:h-full lg:w-[70%] lg:border-b-0 lg:border-r"
+        >
           <Editor
             height="100%"
             theme="vs-dark"
@@ -585,7 +653,7 @@ export function RoomPage() {
                 <button
                   type="button"
                   onClick={() => setIsReportOpen(true)}
-                  className="w-full rounded-lg border border-sky-500/40 bg-sky-500/10 px-4 py-2 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/20"
+                  className="w-full rounded-lg border border-sky-500/40 bg-sky-500/10 px-4 py-2 text-xs font-semibold tabular-nums text-sky-300 transition-colors hover:bg-sky-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
                 >
                   Ver reporte de IA ({evaluation.score}/100)
                 </button>
@@ -595,19 +663,31 @@ export function RoomPage() {
                 <button
                   type="button"
                   disabled={isEvaluating}
-                  onClick={() => void handleFinishAndEvaluate()}
-                  className="w-full rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
+                  onClick={() => setIsConfirmFinishOpen(true)}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition-colors hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {isEvaluating ? 'Finalizando y evaluando con IA...' : 'Finalizar y Evaluar'}
+                  {isEvaluating && (
+                    <span
+                      aria-hidden="true"
+                      className="inline-block h-3.5 w-3.5 rounded-full border-2 border-slate-950/30 border-t-slate-950 motion-safe:animate-spin"
+                    />
+                  )}
+                  {isEvaluating ? 'Finalizando y evaluando con IA…' : 'Finalizar y Evaluar'}
                 </button>
               ) : roomIsFinished && isCreatorInterviewer && !evaluation ? (
                 <button
                   type="button"
                   disabled={isEvaluating}
                   onClick={() => void handleFinishAndEvaluate()}
-                  className="w-full rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition-colors hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {isEvaluating ? 'Evaluando con IA...' : 'Evaluar con IA'}
+                  {isEvaluating && (
+                    <span
+                      aria-hidden="true"
+                      className="inline-block h-3.5 w-3.5 rounded-full border-2 border-slate-950/30 border-t-slate-950 motion-safe:animate-spin"
+                    />
+                  )}
+                  {isEvaluating ? 'Evaluando con IA…' : 'Evaluar con IA'}
                 </button>
               ) : (
                 !roomIsFinished && (
@@ -619,7 +699,52 @@ export function RoomPage() {
             </>
           }
         />
-      </div>
+      </main>
+
+      {isConfirmFinishOpen && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="confirm-finish-title"
+          aria-describedby="confirm-finish-desc"
+          className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain bg-slate-950/80 p-4 backdrop-blur-sm"
+          onClick={() => setIsConfirmFinishOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="confirm-finish-title" className="text-lg font-bold text-white text-balance">
+              ¿Finalizar y evaluar la entrevista?
+            </h2>
+            <p id="confirm-finish-desc" className="text-sm leading-relaxed text-slate-300">
+              Al finalizar la sala, el editor quedará bloqueado en modo de solo lectura para todos
+              los participantes, se cerrará la llamada y se ejecutará la evaluación automática con
+              IA.
+            </p>
+            <div className="flex flex-wrap justify-end gap-3 pt-2">
+              <button
+                ref={confirmCancelBtnRef}
+                type="button"
+                onClick={() => setIsConfirmFinishOpen(false)}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-200 transition-colors hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsConfirmFinishOpen(false);
+                  void handleFinishAndEvaluate();
+                }}
+                className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
+              >
+                Sí, finalizar y evaluar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {isReportOpen && evaluation && (
         <EvaluationReportModal

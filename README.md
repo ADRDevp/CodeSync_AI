@@ -182,14 +182,14 @@ Consulta [`client/.env.example`](client/.env.example) para la referencia complet
 
 ### Backend (`server` — p. ej. Render / Railway)
 
-| Variable           | Requerida | Descripción                                                                               |
-| ------------------ | --------- | ----------------------------------------------------------------------------------------- |
-| `DATABASE_URL`     | Sí        | Cadena de conexión PostgreSQL (p. ej. Neon).                                              |
-| `REDIS_URL`        | Sí        | Cadena de conexión Redis (`redis://` o `rediss://`, p. ej. Upstash).                      |
-| `JWT_SECRET`       | Sí        | Secreto criptográfico fuerte (mínimo 32 caracteres).                                      |
-| `CLIENT_ORIGIN`    | Sí        | Origen exacto permitido por CORS (p. ej. `https://code-sync-ai-eight.vercel.app`).        |
-| `GEMINI_API_KEY`   | Opcional  | Clave de Google AI Studio para habilitar la evaluación automatizada de código con Gemini. |
-| `GEMINI_MODEL`     | Opcional  | Modelo de Gemini (por defecto `gemini-2.5-flash`).                                        |
+| Variable         | Requerida | Descripción                                                                               |
+| ---------------- | --------- | ----------------------------------------------------------------------------------------- |
+| `DATABASE_URL`   | Sí        | Cadena de conexión PostgreSQL (p. ej. Neon).                                              |
+| `REDIS_URL`      | Sí        | Cadena de conexión Redis (`redis://` o `rediss://`, p. ej. Upstash).                      |
+| `JWT_SECRET`     | Sí        | Secreto criptográfico fuerte (mínimo 32 caracteres).                                      |
+| `CLIENT_ORIGIN`  | Sí        | Origen exacto permitido por CORS (p. ej. `https://code-sync-ai-eight.vercel.app`).        |
+| `GEMINI_API_KEY` | Opcional  | Clave de Google AI Studio para habilitar la evaluación automatizada de código con Gemini. |
+| `GEMINI_MODEL`   | Opcional  | Modelo de Gemini (por defecto `gemini-2.5-flash`).                                        |
 
 ---
 

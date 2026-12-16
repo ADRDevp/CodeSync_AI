@@ -30,14 +30,19 @@ export function BrandLogo({ size = 'md', showWordmark = true, className = '' }: 
       <span className={`inline-flex items-center justify-center ${styles.badge}`}>
         <img
           src="/logo.png"
-          alt="CodeSync AI"
+          width={171}
+          height={206}
+          fetchPriority="high"
+          alt={showWordmark ? '' : 'CodeSync AI'}
+          aria-hidden={showWordmark}
           className={`${styles.img} object-contain brightness-0 invert`}
           draggable={false}
         />
       </span>
       {showWordmark && (
-        <span className={styles.text}>
-          CodeSync <span className="text-emerald-400">AI</span>
+        <span translate="no" className={styles.text}>
+          CodeSync{'\u00A0'}
+          <span className="text-emerald-400">AI</span>
         </span>
       )}
     </span>
